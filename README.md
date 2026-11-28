@@ -21,29 +21,40 @@ node scripts/serve.js
 # tarayıcıda http://localhost:8080
 ```
 
-## 2) APK üretme (ücretsiz, bulutta)
+## 2) APK üretme ve güncelleme (yöntem 1)
 
-Bu ortamda Android SDK olmadığı için derlemeyi GitHub Actions yapar.
+GitHub Actions her push'ta APK derler, artefakt yükler ve **GitHub Release** yayınlar. Uygulama açılışta son Release'i kontrol eder; yeni sürüm varsa Güncelleme penceresinde bildirir.
 
-1. GitHub'da yeni bir **public** repository oluştur (ör. `farsca-turkce-sozluk`).
-2. Bu klasörün içindekileri repository'ye yükle:
+### İlk kurulum
 
-   ```bash
-   cd fa-tr-sozluk
-   git init
-   git add .
-   git commit -m "ilk sürüm"
-   git branch -M main
-   git remote add origin https://github.com/KULLANICIADIN/farsca-turkce-sozluk.git
-   git push -u origin main
-   ```
+1. GitHub'da repo → **Actions** → son başarılı **Build APK** → **Artifacts** içinden APK indir; ya da **Releases** sayfasından son APK'yı indir.
+2. APK'yı telefona atıp kur. Android "Bilinmeyen kaynaklardan yükleme" izni isteyebilir.
 
-3. GitHub'da **Actions** sekmesini aç → solda **Build APK** iş akışını seç → **Run workflow** (push ile otomatik de başlar).
-4. İş bitince en üstteki çalıştırmaya gir → **Artifacts** → `farsca-turkce-sozluk-apk` dosyasını indir.
-5. ZIP'ten `app-debug.apk` çık, telefonuna gönder ve kur. Android "Bilinmeyen kaynaklardan yükleme" iznini isteyebilir.
+### Sonraki güncellemeler
 
-> İpucu: Repo'yu **private** yaparsan Actions dakika kotası uygulanabilir; public repo ücretsizdir.
+1. Değişiklik yapılır ve GitHub'a push edilir.
+2. GitHub Actions yeni APK'yı derler ve X.Y.Z Release'ine koyar.
+3. Kullanıcı uygulamayı açar → "Güncelleme var" görür.
+4. **Güncelle**'ye basar → APK indirilir → Android kurulumunu onaylar.
 
+> Bu sessiz güncelleme değildir; Android APK kurulumu kullanıcı onayı ister. Ama sana tekrar elle APK gönderme yükü kalmaz.
+
+### Sürüm yükseltme (her APK değişikliğinde şart)
+
+web/version.js içindeki değerleri artır:
+
+`js
+APP_VERSION = '1.1.0'      // görünen sürüm
+APP_VERSION_CODE = 2        // Android/build numarası, her sürümde artmalı
+`
+
+package.json içindeki ersion ile aynı tutulmalı. Artırılmazsa kullanıcıda "güncelleme var" görünmeyebilir.
+
+### Simge/görsel değişikliği
+
+- **Uygulama içi görsel/menü:** web/ değişir, sürüm artırılır, push edilir; kullanıcı güncelleme penceresinden alır.
+- **Telefon ana ekranı simgesi:** Android kaynağıdır. Derlemede kaybolmaması için ikon dosyaları esources/android/.../res/... altına konur; workflow bu klasörü ndroid/ üstüne kopyalar. Sonra sürüm artırılıp push edilir.
+- Simge dosyasını bana ver; ben esources/android altına yerleştirip sürümü yükseltebilirim.
 ## 3) Sözlüğü kendine göre özelleştirme
 
 ### Kalıcı olarak (kaynak dosyada)

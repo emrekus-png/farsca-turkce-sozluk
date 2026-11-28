@@ -172,6 +172,17 @@
           <span><b>Sadece benim kelimelerim</b><small>Gömülü sözlüğü gizle, içe aktardıklarını kullan</small></span>
           <input id="setOnlyCustom" type="checkbox">
         </label>
+        <div class="field">
+          <span>Uygulama</span>
+          <div class="update-box">
+            <div class="update-row">
+              <span>Sürüm</span>
+              <b id="appVersionText">-</b>
+            </div>
+            <p class="muted small" id="appUpdateMsg">Güncelleme kontrolü açılışta yapılır.</p>
+            <button class="cloud-btn" id="btnCheckUpdate" type="button">Güncellemeyi kontrol et</button>
+          </div>
+        </div>
         <button class="link-btn quiet" id="btnClearCustom" type="button" style="margin-top:10px">Eklediğim kelimeleri sil (favoriler kalır)</button>
       </div>
       <div class="sheet-foot">
@@ -385,6 +396,30 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+  <!-- GÜNCELLEME -->
+  <div class="sheet" id="updateSheet" hidden>
+    <div class="sheet-backdrop" data-close="updateSheet"></div>
+    <div class="sheet-panel">
+      <div class="sheet-head">
+        <h2>Güncelleme var</h2>
+        <button class="icon-btn" type="button" data-close="updateSheet" aria-label="Kapat">×</button>
+      </div>
+      <div class="sheet-body">
+        <p id="updateText" class="muted">Yeni sürüm hazır.</p>
+        <div class="update-box">
+          <div class="update-row"><span>Yüklü sürüm</span><b id="updateCurrent">-</b></div>
+          <div class="update-row"><span>Yeni sürüm</span><b id="updateLatest">-</b></div>
+        </div>
+        <p class="muted small" id="updateHint">Android "Güncelle"ye bastığında APK'yı indirir; kurulum izni isterse izin ver.</p>
+      </div>
+      <div class="sheet-foot">
+        <button class="ghost-btn" type="button" data-close="updateSheet">Sonra</button>
+        <button class="primary-btn" id="btnUpdateInstall" type="button">Güncelle</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="version.js"></script>
   <script src="vendor/firebase-app-compat.js"></script>
   <script src="vendor/firebase-auth-compat.js"></script>
   <script src="vendor/firebase-firestore-compat.js"></script>

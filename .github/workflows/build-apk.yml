@@ -5,26 +5,29 @@ on:
   push:
     branches: [main, master]
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - name: Kaynak kodu al
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
 
       - name: Node kur
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v4
         with:
           node-version: '20'
 
       - name: Java 17 kur
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
       - name: Android SDK kur
-        uses: android-actions/setup-android@v4
+        uses: android-actions/setup-android@v3
 
       - name: SDK bileşenlerini kur
         run: |
@@ -37,10 +40,30 @@ jobs:
       - name: Sözlüğü göm
         run: node scripts/embed-dictionary.js
 
+      - name: Sürümü oku
+        id: ver
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          CODE=$(node -e "process.stdout.write(String(require('./web/version.js').APP_VERSION_CODE || 1))")
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          echo "code=$CODE" >> $GITHUB_OUTPUT
+          echo "tag=v$VERSION" >> $GITHUB_OUTPUT
+
       - name: Android projesini oluştur
         run: |
           if [ ! -d android ]; then npx cap add android; fi
           npx cap sync android
+
+      - name: Özel Android kaynaklarını uygula
+        run: |
+          if [ -d resources/launcher ]; then
+            cp -r resources/launcher/. android/
+            echo "resources/launcher kopyalandı"
+          fi
+
+      - name: Android sürümünü güncelle
+        run: |
+          node -e "const fs=require('fs'); const p='android/app/build.gradle'; let s=fs.readFileSync(p,'utf8'); s=s.replace(/versionCode\s+\d+/,'versionCode ${{ steps.ver.outputs.code }}'); s=s.replace(/versionName\s+\"[^\"]+\"/,'versionName \"${{ steps.ver.outputs.version }}\"'); fs.writeFileSync(p,s); console.log(s.match(/versionCode.*/)[0], s.match(/versionName.*/)[0]);"
 
       - name: APK derle
         working-directory: android
@@ -48,9 +71,26 @@ jobs:
           chmod +x ./gradlew
           ./gradlew assembleDebug --no-daemon
 
-      - name: APK'yı yükle
-        uses: actions/upload-artifact@v6
+      - name: APK adını hazırla
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk farsca-turkce-sozluk-v${{ steps.ver.outputs.version }}.apk
+
+      - name: APK artefaktını yükle
+        uses: actions/upload-artifact@v4
         with:
           name: farsca-turkce-sozluk-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: farsca-turkce-sozluk-v${{ steps.ver.outputs.version }}.apk
           if-no-files-found: error
+
+      - name: GitHub Release yayınla
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.ver.outputs.tag }}"
+          APK="farsca-turkce-sozluk-v${{ steps.ver.outputs.version }}.apk"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" --clobber
+            gh release edit "$TAG" --latest --title "Farsça-Türkçe Sözlük $TAG" --notes "Otomatik APK derlemesi. Uygulama içinden güncelleme kontrolü bu sürümü görür."
+          else
+            gh release create "$TAG" "$APK" --latest --title "Farsça-Türkçe Sözlük $TAG" --notes "Otomatik APK derlemesi. Uygulama içinden güncelleme kontrolü bu sürümü görür."
+          fi

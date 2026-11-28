@@ -1,4 +1,4 @@
-﻿(function () {
+(function () {
   'use strict';
 
   /* ============================== Ayarlar / depolama ============================== */
@@ -162,6 +162,68 @@
     e.ntr = normTr(e.tr);
     e.npron = normTr(e.pron);
     return e;
+  }
+
+  /* ============================== Uygulama güncelleme ============================== */
+
+  const APP_VERSION = String(window.APP_VERSION || '1.0.0');
+  const APP_VERSION_CODE = Number(window.APP_VERSION_CODE || 1);
+  const APP_REPO = String(window.APP_REPO || 'emrekus-png/farsca-turkce-sozluk');
+  const APP_APK_NAME = String(window.APP_APK_NAME || 'farsca-turkce-sozluk-apk');
+  const UPDATE_CHECK_KEY = 'fatr.updateCheck.v1';
+  let latestUpdate = null;
+
+  function parseSemver(v) {
+    return String(v || '').replace(/^v/i, '').split('.').map(function (n) { return parseInt(n, 10) || 0; });
+  }
+  function isNewerVersion(a, b) {
+    const A = parseSemver(a), B = parseSemver(b);
+    for (let i = 0; i < Math.max(A.length, B.length); i++) {
+      const x = A[i] || 0, y = B[i] || 0;
+      if (x > y) return true;
+      if (x < y) return false;
+    }
+    return false;
+  }
+  function updateDownloadUrl(release) {
+    const assets = (release && release.assets) || [];
+    const apk = assets.find(function (a) { return /\.apk$/i.test(a.name || ''); });
+    if (apk && apk.browser_download_url) return apk.browser_download_url;
+    return (release && release.html_url) || ('https://github.com/' + APP_REPO + '/releases/latest');
+  }
+  function showUpdate(release) {
+    latestUpdate = release;
+    const latest = String(release.tag_name || '').replace(/^v/i, '');
+    const cur = #updateCurrent; if (cur) cur.textContent = APP_VERSION;
+    const lat = #updateLatest; if (lat) lat.textContent = latest;
+    const txt = #updateText; if (txt) txt.textContent = 'Yeni sürüm hazır. Güncelleyince yeni özellikleri ve düzeltmeleri alırsın.';
+    const msg = #appUpdateMsg; if (msg) msg.textContent = 'Yeni sürüm: v' + latest;
+    openSheet('updateSheet');
+  }
+  function checkForUpdate(manual) {
+    const msg = #appUpdateMsg;
+    if (msg) msg.textContent = 'Güncelleme kontrol ediliyor…';
+    const now = Date.now();
+    const last = Number(localStorage.getItem(UPDATE_CHECK_KEY) || 0);
+    if (!manual && last && (now - last) < 6 * 60 * 60 * 1000) {
+      if (msg) msg.textContent = 'Sürüm v' + APP_VERSION;
+      return Promise.resolve();
+    }
+    return fetch('https://api.github.com/repos/' + APP_REPO + '/releases/latest', { cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function (release) {
+        localStorage.setItem(UPDATE_CHECK_KEY, String(Date.now()));
+        const latest = String(release.tag_name || '').replace(/^v/i, '');
+        if (isNewerVersion(latest, APP_VERSION)) {
+          showUpdate(release);
+        } else {
+          if (msg) msg.textContent = 'Uygulama güncel (v' + APP_VERSION + ')';
+          if (manual) toast('Uygulama güncel');
+        }
+      }).catch(function () {
+        if (msg) msg.textContent = manual ? 'Güncelleme kontrol edilemedi.' : 'Sürüm v' + APP_VERSION;
+        if (manual) toast('Güncelleme kontrol edilemedi');
+      });
   }
 
   /* ============================== Fiil çekimleri ============================== */
@@ -1229,6 +1291,7 @@
 
   function syncSettingsUI() {
     $('#setAppName').value = settings.appName;
+    const ver = $('#appVersionText'); if (ver) ver.textContent = 'v' + APP_VERSION;
     $('#setSubtitle').value = settings.subtitle;
     $('#setExamples').checked = !!settings.examples;
     $('#setOnlyCustom').checked = !!settings.onlyCustom;
@@ -1845,7 +1908,7 @@
     $('#btnSettings').addEventListener('click', () => { syncSettingsUI(); openSheet('settingsSheet'); });
     $$('[data-close]').forEach((b) => b.addEventListener('click', () => closeSheet(b.dataset.close)));
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') { closeSheet('settingsSheet'); closeSheet('addSheet'); closeSheet('importSheet'); closeSheet('adminSheet'); closeSheet('cloudLoginSheet'); closeSheet('cloudAdminSheet'); closeSheet('cloudEditSheet'); closeSheet('cloudDeleteSheet'); closeSheet('conjSheet'); }
+      if (e.key === 'Escape') { closeSheet('settingsSheet'); closeSheet('addSheet'); closeSheet('importSheet'); closeSheet('adminSheet'); closeSheet('cloudLoginSheet'); closeSheet('cloudAdminSheet'); closeSheet('cloudEditSheet'); closeSheet('cloudDeleteSheet'); closeSheet('conjSheet'); closeSheet('updateSheet'); }
     });
 
     $('#setAppName').addEventListener('change', (e) => { settings.appName = e.target.value; commitSettings(); });
@@ -1878,6 +1941,11 @@
       if (!confirm('Favoriler, geçmiş, eklediğin kelimeler ve ayarlar silinecek. Emin misin?')) return;
       Object.values(KEYS).forEach((k) => { try { localStorage.removeItem(k); } catch (e) {} });
       location.reload();
+    });
+
+    $('#btnCheckUpdate').addEventListener('click', function () { checkForUpdate(true); });
+    $('#btnUpdateInstall').addEventListener('click', function () {
+      if (latestUpdate) window.open(updateDownloadUrl(latestUpdate), '_blank', 'noopener');
     });
 
     // Tek kelime ekleme: herkese açık, PIN gerekmez.
@@ -2001,6 +2069,8 @@
   renderFavorites();
   renderHistory();
   renderReading();
+  const ver = $('#appVersionText'); if (ver) ver.textContent = 'v' + APP_VERSION;
+  setTimeout(function () { checkForUpdate(false); }, 3500);
 
   // Firebase başlatılınca onaylı kelimeleri çek, bekleyen kuyruğu gönder.
   // Kayıtlı yönetici oturumu varsa PIN sormadan yönetici modunu geri yükle.
