@@ -64,10 +64,14 @@ jobs:
             cp -r resources/launcher/. android/
             echo "resources/launcher kopyalandı"
           fi
+          if [ -f resources/signing/debug.keystore ]; then
+            cp resources/signing/debug.keystore android/app/debug.keystore
+            echo "Sabit debug keystore kopyalandı"
+          fi
 
       - name: Android sürümünü güncelle
         run: |
-          node -e "const fs=require('fs'); const p='android/app/build.gradle'; let s=fs.readFileSync(p,'utf8'); s=s.replace(/versionCode\s+\d+/,'versionCode ${{ steps.ver.outputs.code }}'); s=s.replace(/versionName\s+\"[^\"]+\"/,'versionName \"${{ steps.ver.outputs.version }}\"'); fs.writeFileSync(p,s); console.log(s.match(/versionCode.*/)[0], s.match(/versionName.*/)[0]);"
+          node -e "const fs=require('fs'); const p='android/app/build.gradle'; let s=fs.readFileSync(p,'utf8'); s=s.replace(/versionCode\s+\d+/,'versionCode ${{ steps.ver.outputs.code }}'); s=s.replace(/versionName\s+\"[^\"]+\"/,'versionName \"${{ steps.ver.outputs.version }}\"'); if(!/signingConfigs\s*\{[\s\S]*?debug\s*\{[\s\S]*?storeFile/.test(s)){ s=s.replace(/buildTypes\s*\{/, 'signingConfigs {\n        debug {\n            storeFile file(\"debug.keystore\")\n            storePassword \"android\"\n            keyAlias \"androiddebugkey\"\n            keyPassword \"android\"\n        }\n    }\n    buildTypes {'); } if(!/buildTypes\s*\{[\s\S]*?debug\s*\{[\s\S]*?signingConfig\s+signingConfigs\.debug/.test(s)){ s=s.replace(/(buildTypes\s*\{[\s\S]*?debug\s*\{)/, '$1\n            signingConfig signingConfigs.debug'); } fs.writeFileSync(p,s); console.log(s.match(/versionCode.*/)[0], s.match(/versionName.*/)[0]);"
 
       - name: APK derle
         working-directory: android
