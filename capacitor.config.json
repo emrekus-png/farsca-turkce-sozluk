@@ -1,6 +1,6 @@
 {
   "appId": "com.sozluk.farsca.turkce",
-  "appName": "Farsça Türkçe Sözlük",
+  "appName": "Farsça Sözlük",
   "webDir": "web",
   "bundledWebRuntime": false,
   "android": {

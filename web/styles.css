@@ -1,15 +1,15 @@
 :root {
-  --accent: #0b4f8a;
-  --accent-soft: rgba(11, 79, 138, .12);
+  --accent: #1f5fa8;
+  --accent-soft: rgba(31, 95, 168, .14);
   --accent-warm: #d39a17;
-  --bg: #f5f3ea;
-  --surface: #fffdf7;
-  --surface-2: #efe9d8;
-  --text: #182235;
-  --muted: #5d6d82;
-  --border: #ddd5c1;
+  --bg: #eef2f8;
+  --surface: #fbfcff;
+  --surface-2: #e4ebf4;
+  --text: #14243a;
+  --muted: #5c6f86;
+  --border: #ced8e5;
   --danger: #b4432f;
-  --shadow: 0 8px 24px rgba(12, 35, 64, .08);
+  --shadow: 0 8px 24px rgba(6, 26, 56, .08);
   --radius: 16px;
   --fs: 16px;
   --safe-top: env(safe-area-inset-top, 0px);
@@ -17,15 +17,15 @@
 }
 
 :root[data-theme="dark"] {
-  --accent: #69b7ff;
-  --accent-soft: rgba(105, 183, 255, .16);
+  --accent: #5ea8ff;
+  --accent-soft: rgba(94, 168, 255, .16);
   --accent-warm: #f0c04a;
-  --bg: #081a30;
-  --surface: #10243f;
-  --surface-2: #183253;
+  --bg: #061a38;
+  --surface: #0d274d;
+  --surface-2: #14355f;
   --text: #edf4ff;
   --muted: #9eb4cc;
-  --border: #294766;
+  --border: #264a73;
   --shadow: 0 8px 24px rgba(0, 0, 0, .35);
 }
 
@@ -69,10 +69,10 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .brand-mark {
   width: 46px; height: 46px; flex: 0 0 46px;
   border-radius: 14px;
-  background: linear-gradient(160deg, #041838, #0b4f8a);
+  background: linear-gradient(160deg, #061a38, #1f5fa8);
   overflow: hidden;
   display: grid; place-items: center;
-  box-shadow: 0 4px 14px rgba(4, 24, 56, .25);
+  box-shadow: 0 4px 14px rgba(6, 26, 56, .25);
 }
 .brand-mark img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .brand-text { min-width: 0; }

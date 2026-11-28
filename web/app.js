@@ -21,8 +21,8 @@
   let isAdmin = false;
 
   const DEFAULT_SETTINGS = {
-    appName: 'Farsça Türkçe Sözlük',
-    subtitle: 'Çift yönlü · Çevrimdışı · Senin sözlüğün',
+    appName: 'Farsça Sözlük',
+    subtitle: '',
     theme: 'system',
     color: '#0b4f8a',
     font: 'medium',
@@ -1265,6 +1265,8 @@
   /* ============================== Ayarların uygulanması ============================== */
 
   function applySettings() {
+    if (settings.appName === 'Farsça Türkçe Sözlük' || settings.appName === 'Kolay Farsça Sözlük') settings.appName = DEFAULT_SETTINGS.appName;
+    if (settings.subtitle === 'Çift yönlü · Çevrimdışı · Senin sözlüğün' || settings.subtitle === 'Senin sözlüğün') settings.subtitle = '';
     const root = document.documentElement;
     const dark = settings.theme === 'dark' ||
       (settings.theme === 'system' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
