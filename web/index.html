@@ -3,9 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0d5c63">
+  <meta name="theme-color" content="#041838">
   <meta name="description" content="Çevrimdışı Farsça - Türkçe / Türkçe - Farsça sözlük">
   <link rel="manifest" href="manifest.json">
+  <link rel="icon" type="image/png" href="icons/favicon.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="stylesheet" href="styles.css">
   <title>Farsça Türkçe Sözlük</title>
 </head>
@@ -13,7 +15,7 @@
   <div class="app" id="app">
     <header class="topbar">
       <div class="brand" id="brand" title="Yönetici girişi için basılı tut">
-        <div class="brand-mark" aria-hidden="true">ف</div>
+        <div class="brand-mark" aria-hidden="true"><img src="icons/icon-192.png" alt=""></div>
         <div class="brand-text">
           <h1 id="appTitle">Farsça Türkçe Sözlük</h1>
           <p id="appSubtitle">Çift yönlü · Çevrimdışı · Senin sözlüğün</p>
@@ -149,11 +151,11 @@
         <div class="field">
           <span>Vurgu rengi</span>
           <div class="swatches" id="setColor">
+            <button data-value="#0b4f8a" type="button" style="--sw:#0b4f8a" aria-label="Lacivert"></button>
             <button data-value="#0d5c63" type="button" style="--sw:#0d5c63" aria-label="Teal"></button>
             <button data-value="#7a3e9d" type="button" style="--sw:#7a3e9d" aria-label="Mor"></button>
             <button data-value="#b1462b" type="button" style="--sw:#b1462b" aria-label="Kiremit"></button>
             <button data-value="#1c6b3c" type="button" style="--sw:#1c6b3c" aria-label="Yeşil"></button>
-            <button data-value="#1d4e89" type="button" style="--sw:#1d4e89" aria-label="Lacivert"></button>
           </div>
         </div>
         <div class="field">

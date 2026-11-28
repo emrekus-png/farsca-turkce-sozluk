@@ -24,7 +24,7 @@
     appName: 'Farsça Türkçe Sözlük',
     subtitle: 'Çift yönlü · Çevrimdışı · Senin sözlüğün',
     theme: 'system',
-    color: '#0d5c63',
+    color: '#0b4f8a',
     font: 'medium',
     examples: true,
     onlyCustom: false,
