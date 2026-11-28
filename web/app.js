@@ -194,14 +194,14 @@
   function showUpdate(release) {
     latestUpdate = release;
     const latest = String(release.tag_name || '').replace(/^v/i, '');
-    const cur = #updateCurrent; if (cur) cur.textContent = APP_VERSION;
-    const lat = #updateLatest; if (lat) lat.textContent = latest;
-    const txt = #updateText; if (txt) txt.textContent = 'Yeni sürüm hazır. Güncelleyince yeni özellikleri ve düzeltmeleri alırsın.';
-    const msg = #appUpdateMsg; if (msg) msg.textContent = 'Yeni sürüm: v' + latest;
+    const cur = $('#updateCurrent'); if (cur) cur.textContent = APP_VERSION;
+    const lat = $('#updateLatest'); if (lat) lat.textContent = latest;
+    const txt = $('#updateText'); if (txt) txt.textContent = 'Yeni sürüm hazır. Güncelleyince yeni özellikleri ve düzeltmeleri alırsın.';
+    const msg = $('#appUpdateMsg'); if (msg) msg.textContent = 'Yeni sürüm: v' + latest;
     openSheet('updateSheet');
   }
   function checkForUpdate(manual) {
-    const msg = #appUpdateMsg;
+    const msg = $('#appUpdateMsg');
     if (msg) msg.textContent = 'Güncelleme kontrol ediliyor…';
     const now = Date.now();
     const last = Number(localStorage.getItem(UPDATE_CHECK_KEY) || 0);
