@@ -270,6 +270,7 @@ main { flex: 1; padding: 0 16px 16px; }
 .sheet-head h2 { margin: 0; font-size: 1.1rem; }
 .sheet-head .icon-btn { font-size: 1.5rem; }
 .sheet-body { padding: 4px 18px 18px; overflow-y: auto; display: grid; gap: 16px; }
+#cloudAdminSheet .sheet-body { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
 .sheet-foot { display: flex; gap: 10px; padding: 12px 18px calc(18px + var(--safe-bottom)); border-top: 1px solid var(--border); }
 .sheet-foot .primary-btn { flex: 1; }
 .field { display: grid; gap: 7px; }
@@ -353,9 +354,8 @@ main { flex: 1; padding: 0 16px 16px; }
 .cloud-bulk { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
 .cloud-bulk[hidden], .cloud-search[hidden], .cloud-dup-bar[hidden] { display: none; }
 .cloud-search { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
-.cloud-dup-bar { margin-bottom: 10px; }
-.cloud-dup-bar .cloud-btn { width: 100%; min-height: 40px; font-weight: 700; }
-.cloud-dup-bar .muted { margin: 6px 2px 0; }
+.cloud-dup-bar { margin-bottom: 10px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.cloud-dup-bar .cloud-btn { min-height: 38px; font-weight: 700; font-size: .8rem; padding: 8px 10px; }
 .update-box { border: 1px solid var(--border); background: var(--surface2); border-radius: 12px; padding: 12px; display: grid; gap: 8px; }
 .update-row { display: flex; justify-content: space-between; gap: 10px; font-size: .88rem; }
 .update-row b { color: var(--text); }
@@ -369,7 +369,7 @@ main { flex: 1; padding: 0 16px 16px; }
 .cloud-dup-group { border: 1px solid var(--border); border-radius: 12px; padding: 8px; background: var(--bg); display: grid; gap: 6px; }
 .cloud-dup-head { display: flex; justify-content: space-between; gap: 8px; font-size: .8rem; font-weight: 700; color: var(--accent); padding: 2px 4px; }
 .cloud-dup-count { color: var(--muted); font-weight: 600; white-space: nowrap; }
-.cloud-list { display: grid; gap: 8px; max-height: 46vh; overflow: auto; }
+.cloud-list { display: grid; gap: 8px; flex: 1; min-height: 0; overflow: auto; }
 .cloud-item {
   border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px;
   background: var(--surface); display: grid; gap: 5px;
@@ -388,8 +388,12 @@ main { flex: 1; padding: 0 16px 16px; }
 .cloud-btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 .cloud-btn.danger { color: var(--danger); }
 .cloud-btn:active { opacity: .7; }
+.cloud-btn:disabled { opacity: .45; cursor: not-allowed; }
 .cloud-empty { text-align: center; color: var(--muted); padding: 24px 10px; font-size: .86rem; }
 .cloud-actions { display: flex; gap: 14px; flex-wrap: wrap; padding-top: 10px; border-top: 1px solid var(--border); }
+#cloudAdminSheet #cloudStatus { margin: 0; }
+#cloudAdminSheet .cloud-tabs { margin: 0; }
+#cloudAdminSheet .cloud-bulk, #cloudAdminSheet .cloud-search, #cloudAdminSheet .cloud-dup-bar { margin-bottom: 0; }
 .cloud-wait {
   display: inline-block; font-size: .66rem; background: #fff3cd; color: #7a5b00;
   border-radius: 99px; padding: 2px 7px; font-weight: 700;

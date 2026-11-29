@@ -56,9 +56,11 @@
   let approvedCloud = load(KEYS.cloud, []);
   let submittedIds = load(KEYS.submitted, []);
   let outbox = load(KEYS.outbox, []);
+  let hiddenSeeds = load('fatr.hiddenSeeds.v1', []);
   let cloudAuthed = false;
   let cloudTab = 'queue';
   let editingCloudId = null;
+  let editingLocal = null;
   let pendingCloud = [];
   let cloudVisibleWords = [];
   let cloudShowAll = false;
@@ -156,10 +158,7 @@
     const hasQ = /[\u0642]/.test(src);
     if (hasKh) p = p.replace(/kh/gi, 'x');
     if (hasGh) p = p.replace(/gh/gi, 'ğ');
-    // q mapping: explicit 'q' desired; common wrong forms k/g/gh sometimes used
-    if (hasQ) {
-      p = p.replace(/gh/gi, 'q');
-    }
+    if (hasQ) p = p.replace(/gh/gi, 'q');
     if (hasKh && !/[xX]/.test(p) && !/[\u0647\u062D\u0629]/.test(src)) {
       p = p.replace(/h/g, 'x').replace(/H/g, 'X');
     }
@@ -173,6 +172,11 @@
     if (/[\u062E]/.test(src) && !/[xX]/.test(p)) issues.push('خ → x olmalı');
     if (/[\u063A]/.test(src) && !/ğ|Ğ/.test(p)) issues.push('غ → ğ olmalı');
     if (/[\u0642]/.test(src) && !/q|Q/.test(p)) issues.push('ق → q olmalı');
+    if (/[\u06CC\u064A\u0626]/.test(src) && /j/i.test(p)) {
+      const jCount = (p.match(/j/gi) || []).length;
+      const jimZhCount = (src.match(/[\u062C\u0698]/g) || []).length;
+      if (jCount > jimZhCount) issues.push('ی → y olmalı (j şüpheli)');
+    }
     return issues;
   }
 
@@ -620,14 +624,23 @@
     openSheet('conjSheet');
   }
 
+  function seedKey(e) { return normFa(e.fa) + '|' + normTr(e.tr); }
+  function saveHiddenSeeds() { save('fatr.hiddenSeeds.v1', hiddenSeeds.slice(0, 5000)); }
+
   function buildPool() {
-    const seed = (window.SEED_DICTIONARY || []).map((x) => Object.assign({}, x, { custom: false }));
-    const customPrepared = custom.map((x) => Object.assign({}, x, { custom: true }));
-    const cloudPrepared = approvedCloud.map((x) => Object.assign({}, x, { custom: false }));
+    const hidden = new Set(hiddenSeeds || []);
+    const seed = (window.SEED_DICTIONARY || []).map((x) => Object.assign({}, x, { custom: false, seed: true }));
+    const customPrepared = custom.map((x) => Object.assign({}, x, { custom: true, seed: false }));
+    const cloudPrepared = approvedCloud.map((x) => Object.assign({}, x, { custom: false, seed: false }));
     const localWords = customPrepared.concat(cloudPrepared);
-    const override = new Set(localWords.map((x) => normFa(x.fa) + '|' + normTr(x.tr)));
-    const base = settings.onlyCustom ? [] : seed.filter((x) => !override.has(normFa(x.fa) + '|' + normTr(x.tr)));
-    const all = localWords.concat(base).map(prepare);
+    const override = new Set(localWords.map(seedKey));
+    const base = settings.onlyCustom ? [] : seed.filter((x) => !hidden.has(seedKey(x)) && !override.has(seedKey(x)));
+    const all = localWords.concat(base).map(function (x) {
+      const p = prepare(x);
+      p.seed = !!x.seed;
+      p._seedKey = seedKey(x);
+      return p;
+    });
     const seen = new Set();
     return all.filter((x) => {
       if (!x.fa || !x.tr || seen.has(x.id)) return false;
@@ -701,6 +714,7 @@
     conj: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1.2" fill="currentColor" stroke="none"/><circle cx="4.5" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="4.5" cy="18" r="1.2" fill="currentColor" stroke="none"/></svg>',
     star: '<svg viewBox="0 0 24 24"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9L12 3Z"/></svg>',
     copy: '<svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>',
+    edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5Z"/></svg>',
   };
 
   function el(tag, cls, text) {
@@ -785,6 +799,19 @@
         openConj(entry);
       });
       actions.appendChild(conjBtn);
+    }
+
+    if (isAdmin && cloudAuthed) {
+      const editBtn = el('button', 'mini-btn');
+      editBtn.type = 'button';
+      editBtn.title = entry.seed ? 'Gömülü kelimeyi düzelt' : 'Kelimeyi düzenle';
+      editBtn.setAttribute('aria-label', editBtn.title);
+      editBtn.innerHTML = ICONS.edit;
+      editBtn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        openWordEdit(entry);
+      });
+      actions.appendChild(editBtn);
     }
 
     const favBtn = el('button', 'mini-btn' + (favorites.includes(entry.id) ? ' active' : ''));
@@ -1223,6 +1250,35 @@
     toast(items.length + ' kelime eklendi');
   }
 
+  function resetAddSheet() {
+    editingLocal = null;
+    $('#addSheet .sheet-head h2').textContent = 'Kelime ekle';
+    $('#btnAddOne').textContent = 'Kelimeyi kaydet';
+    ['#newFa', '#newTr', '#newPron', '#newPos', '#newExFa', '#newExTr'].forEach((s) => { $(s).value = ''; });
+    $('#addOneMsg').textContent = '';
+  }
+
+  function openWordEdit(entry) {
+    if (!(isAdmin && cloudAuthed)) { toast('Düzeltme sadece yönetici içindir'); return; }
+    editingLocal = {
+      id: entry.id,
+      seed: !!entry.seed,
+      seedKey: entry._seedKey || seedKey(entry),
+      original: { fa: entry.fa, tr: entry.tr, pron: entry.pron, pos: entry.pos, exFa: entry.exFa, exTr: entry.exTr }
+    };
+    $('#addSheet .sheet-head h2').textContent = entry.seed ? 'Gömülü kelimeyi düzelt' : 'Kelimeyi düzenle';
+    $('#btnAddOne').textContent = 'Kaydet';
+    $('#newFa').value = entry.fa || '';
+    $('#newTr').value = entry.tr || '';
+    $('#newPron').value = entry.pron || '';
+    $('#newPos').value = entry.pos || '';
+    $('#newExFa').value = entry.exFa || '';
+    $('#newExTr').value = entry.exTr || '';
+    $('#addOneMsg').textContent = entry.seed ? 'Gömülü kelimeyi düzelt: kaydedince bu cihazda override edilir; yöneticiysen buluta da yazılır.' : '';
+    openSheet('addSheet');
+    setTimeout(() => $('#newFa').focus(), 60);
+  }
+
   function addOne() {
     const fa = $('#newFa').value.trim();
     const tr = $('#newTr').value.trim();
@@ -1230,20 +1286,60 @@
       $('#addOneMsg').textContent = 'Farsça ve Türkçe alanları zorunlu.';
       return;
     }
-    const pron = $('#newPron').value.trim();
+    const pron = normalizePron(fa, $('#newPron').value.trim());
     const pos = $('#newPos').value.trim();
     const exFa = $('#newExFa').value.trim();
     const exTr = $('#newExTr').value.trim();
     const entry = prepare({ fa, tr, pron, pos, exFa, exTr, custom: true });
     const clearForm = function () {
-      ['#newFa', '#newTr', '#newPron', '#newPos', '#newExFa', '#newExTr'].forEach((s) => { $(s).value = ''; });
+      resetAddSheet();
       $('#newFa').focus();
     };
+
+    if (editingLocal) {
+      const wasSeed = !!editingLocal.seed;
+      const oldId = editingLocal.id;
+      const oldSeedKey = editingLocal.seedKey;
+      const oldKey = normFa(editingLocal.original.fa) + '|' + normTr(editingLocal.original.tr);
+      const newKey = normFa(fa) + '|' + normTr(tr);
+
+      const applyLocalOverride = function (msg) {
+        // Eski custom override'ı temizle (fa/tr değiştiyse)
+        custom = custom.filter(function (x) { return !(normFa(x.fa) + '|' + normTr(x.tr) === oldKey && x.id !== entry.id); });
+        // favori/geçmiş id taşınması
+        if (oldId !== entry.id) {
+          favorites = favorites.map(function (id) { return id === oldId ? entry.id : id; });
+          save(KEYS.favs, favorites);
+        }
+        if (wasSeed && oldSeedKey && oldSeedKey !== newKey) {
+          hiddenSeeds = Array.from(new Set(hiddenSeeds.concat([oldSeedKey])));
+          saveHiddenSeeds();
+        }
+        upsert([entry], true);
+        clearForm();
+        $('#addOneMsg').textContent = msg;
+        renderResults(); renderFavorites();
+      };
+
+      if (!(cloudAuthed && isAdmin && window.AppCloud)) {
+        $('#addOneMsg').textContent = 'Düzeltme sadece yönetici içindir.';
+        return;
+      }
+      $('#addOneMsg').textContent = 'Buluta yazılıyor…';
+      try {
+        AppCloud.upsertApproved([{ fa: fa, tr: tr, pron: pron, pos: pos, cat: '', exFa: exFa, exTr: exTr }]).then(function () {
+          applyLocalOverride(wasSeed ? 'Gömülü kelime düzeltildi ve buluta yazıldı.' : 'Kelime güncellendi.');
+          toast(wasSeed ? 'Gömülü kelime düzeltildi' : 'Kelime güncellendi');
+          syncCloud(true);
+        }).catch(function (e) { $('#addOneMsg').textContent = e.message || 'Bulut hatası'; });
+      } catch (e) { $('#addOneMsg').textContent = e.message || 'Bağlantı hatası'; }
+      return;
+    }
 
     if (cloudAuthed && isAdmin && window.AppCloud) {
       $('#addOneMsg').textContent = 'Buluta yazılıyor…';
       try {
-        AppCloud.upsertApproved([{ fa: fa, tr: tr, pron: normalizePron(fa, pron), pos: pos, cat: '', exFa: exFa, exTr: exTr }]).then(function () {
+        AppCloud.upsertApproved([{ fa: fa, tr: tr, pron: pron, pos: pos, cat: '', exFa: exFa, exTr: exTr }]).then(function () {
           upsert([entry], true);
           clearForm();
           $('#addOneMsg').textContent = 'Onaylı olarak eklendi: ' + fa + ' — ' + tr;
@@ -1601,9 +1697,9 @@
     }
     const dupHint = $('#cloudDupHint');
     if (dupHint) {
-      if (cloudPronAuditMode) dupHint.textContent = 'Pron denetimi açık: ق→q, غ→ğ, خ→x eşlemesi eksik/şüpheli kayıtlar listeleniyor.';
-      else if (cloudDupMode) dupHint.textContent = 'Tekrar taraması açık. İstemediğin kaydı tek tek silebilirsin.';
-      else dupHint.textContent = 'Arama yapmana gerek yok; sistem aynı Farsça+Türkçe kayıtları bulur. "Pron denetimi" ق/غ/خ karşılıklarını kontrol eder.';
+      if (cloudPronAuditMode) dupHint.textContent = 'Pron denetimi açık: ق→q, غ→ğ, خ→x eksik/şüpheli kayıtlar.';
+      else if (cloudDupMode) dupHint.textContent = 'Tekrar taraması açık. İstemediğin kaydı tek tek sil.';
+      else dupHint.textContent = '';
     }
 
     if (cloudDupMode) {
@@ -1671,15 +1767,33 @@
     let p = normalizePron(src, String(pron || ''));
     const issues = pronIssues(src, p);
     if (!issues.length) return p;
-    // Güvenli hedefli düzeltmeler: sadece ق/غ/خ karşılığı eksikse.
+    // Güvenli hedefli düzeltmeler
     if (/[\u0642]/.test(src) && !/q|Q/.test(p)) {
-      p = p.replace(/k/g, 'q').replace(/K/g, 'Q').replace(/g/g, 'q').replace(/G/g, 'Q');
+      // ق için yaygın yanlış: k/g; varsa dönüştür
+      p = p.replace(/k/g, 'q').replace(/K/g, 'Q');
+      if (!/q|Q/.test(p)) p = p.replace(/g/g, 'q').replace(/G/g, 'Q');
     }
     if (/[\u063A]/.test(src) && !/ğ|Ğ/.test(p)) {
-      p = p.replace(/gh/gi, 'ğ').replace(/g/g, 'ğ').replace(/G/g, 'Ğ');
+      p = p.replace(/gh/gi, 'ğ');
+      if (!/ğ|Ğ/.test(p)) p = p.replace(/g/g, 'ğ').replace(/G/g, 'Ğ');
     }
     if (/[\u062E]/.test(src) && !/[xX]/.test(p)) {
-      p = p.replace(/kh/gi, 'x').replace(/h/g, 'x').replace(/H/g, 'X');
+      p = p.replace(/kh/gi, 'x');
+      if (!/[xX]/.test(p)) p = p.replace(/h/g, 'x').replace(/H/g, 'X');
+    }
+    if (/[\u06CC\u064A\u0626]/.test(src) && /j/i.test(p)) {
+      const jCount = (p.match(/j/gi) || []).length;
+      const jimZhCount = (src.match(/[\u062C\u0698]/g) || []).length;
+      let extra = jCount - jimZhCount;
+      if (extra > 0) {
+        // Fazla j'leri sondan y'ye çevir (ج/ژ genelde korunur, yanlış yeh-j çoğunlukla sondadır)
+        let chars = p.split('');
+        for (let i = chars.length - 1; i >= 0 && extra > 0; i--) {
+          if (chars[i] === 'j') { chars[i] = 'y'; extra--; }
+          else if (chars[i] === 'J') { chars[i] = 'Y'; extra--; }
+        }
+        p = chars.join('');
+      }
     }
     return p;
   }
@@ -1693,7 +1807,7 @@
     $('#cloudStatus').textContent = AppCloud.currentUser() + ' · ' + flagged.length + ' şüpheli pron kaydı';
 
     if (!flagged.length) {
-      box.appendChild(el('div', 'cloud-empty', 'ق/غ/خ için şüpheli pron kaydı bulunamadı.'));
+      box.appendChild(el('div', 'cloud-empty', 'ق/غ/خ/ی için şüpheli pron kaydı bulunamadı.'));
       return;
     }
 
@@ -1711,8 +1825,9 @@
       const fix = el('button', 'cloud-btn primary', 'Düzelt');
       fix.type = 'button';
       fix.disabled = !canFix;
+      if (!canFix) fix.title = 'Otomatik düzeltme güvenli değil; Düzenle ile kontrol edin.';
       fix.addEventListener('click', function () {
-        if (!canFix) return;
+        if (!canFix) { toast('Otomatik düzeltme güvenli değil; Düzenle ile kontrol edin.'); return; }
         if (!confirm('"' + w.fa + '" pronu "' + suggested + '" olarak güncellensin mi?')) return;
         fix.disabled = true;
         try {
@@ -2064,7 +2179,7 @@
 
     // Tek kelime ekleme: herkese açık, PIN gerekmez.
     $('#btnAddOneOpen').addEventListener('click', () => {
-      $('#addOneMsg').textContent = '';
+      resetAddSheet();
       openSheet('addSheet');
       setTimeout(() => $('#newFa').focus(), 60);
     });
