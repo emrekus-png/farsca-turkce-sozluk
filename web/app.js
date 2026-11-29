@@ -203,15 +203,14 @@
   function checkForUpdate(manual) {
     const msg = $('#appUpdateMsg');
     if (msg) msg.textContent = 'Güncelleme kontrol ediliyor…';
-    const now = Date.now();
-    const last = Number(localStorage.getItem(UPDATE_CHECK_KEY) || 0);
-    if (!manual && last && (now - last) < 6 * 60 * 60 * 1000) {
-      if (msg) msg.textContent = 'Sürüm v' + APP_VERSION;
-      return Promise.resolve();
-    }
-    return fetch('https://api.github.com/repos/' + APP_REPO + '/releases/latest', { cache: 'no-store' })
+    const controller = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    const timer = setTimeout(function () { if (controller) controller.abort(); }, 8000);
+    const opts = { cache: 'no-store' };
+    if (controller) opts.signal = controller.signal;
+    return fetch('https://api.github.com/repos/' + APP_REPO + '/releases/latest', opts)
       .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
       .then(function (release) {
+        clearTimeout(timer);
         localStorage.setItem(UPDATE_CHECK_KEY, String(Date.now()));
         const latest = String(release.tag_name || '').replace(/^v/i, '');
         if (isNewerVersion(latest, APP_VERSION)) {
@@ -221,6 +220,7 @@
           if (manual) toast('Uygulama güncel');
         }
       }).catch(function () {
+        clearTimeout(timer);
         if (msg) msg.textContent = manual ? 'Güncelleme kontrol edilemedi.' : 'Sürüm v' + APP_VERSION;
         if (manual) toast('Güncelleme kontrol edilemedi');
       });

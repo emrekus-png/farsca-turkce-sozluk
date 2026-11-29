@@ -269,7 +269,7 @@
     {
         "fa":  "صبح بخیر",
         "tr":  "günaydın",
-        "pron":  "sobh bahir",
+        "pron":  "sobh bexeyr",
         "pos":  "ifade",
         "cat":  "günlük"
     },
@@ -2539,7 +2539,7 @@
     {
         "fa":  "گمرک",
         "tr":  "gümrük",
-        "pron":  "gamrok",
+        "pron":  "gomrok",
         "pos":  "isim",
         "cat":  "seyahat"
     },
