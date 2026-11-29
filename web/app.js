@@ -63,6 +63,7 @@
   let cloudVisibleWords = [];
   let cloudShowAll = false;
   let cloudDupMode = false;
+  let cloudPronAuditMode = false;
 
   const STORY_LEVELS = [
     { key: 'zor', label: 'Zor' },
@@ -146,12 +147,42 @@
     return String(entry.id || (entry.fa + '::' + entry.tr));
   }
 
+  function normalizePron(fa, pron) {
+    let p = String(pron || '');
+    if (!p) return p;
+    const src = String(fa || '');
+    const hasKh = /[\u062E]/.test(src);
+    const hasGh = /[\u063A]/.test(src);
+    const hasQ = /[\u0642]/.test(src);
+    if (hasKh) p = p.replace(/kh/gi, 'x');
+    if (hasGh) p = p.replace(/gh/gi, 'ğ');
+    // q mapping: explicit 'q' desired; common wrong forms k/g/gh sometimes used
+    if (hasQ) {
+      p = p.replace(/gh/gi, 'q');
+    }
+    if (hasKh && !/[xX]/.test(p) && !/[\u0647\u062D\u0629]/.test(src)) {
+      p = p.replace(/h/g, 'x').replace(/H/g, 'X');
+    }
+    return p;
+  }
+
+  function pronIssues(fa, pron) {
+    const src = String(fa || '');
+    const p = String(pron || '');
+    const issues = [];
+    if (/[\u062E]/.test(src) && !/[xX]/.test(p)) issues.push('خ → x olmalı');
+    if (/[\u063A]/.test(src) && !/ğ|Ğ/.test(p)) issues.push('غ → ğ olmalı');
+    if (/[\u0642]/.test(src) && !/q|Q/.test(p)) issues.push('ق → q olmalı');
+    return issues;
+  }
+
   function prepare(entry) {
+    const fa = String(entry.fa || '').trim();
     const e = {
       id: makeId(entry),
-      fa: String(entry.fa || '').trim(),
+      fa: fa,
       tr: String(entry.tr || '').trim(),
-      pron: String(entry.pron || '').trim(),
+      pron: normalizePron(fa, String(entry.pron || '').trim()),
       pos: String(entry.pos || '').trim(),
       cat: String(entry.cat || '').trim(),
       exFa: String(entry.exFa || '').trim(),
@@ -1212,7 +1243,7 @@
     if (cloudAuthed && isAdmin && window.AppCloud) {
       $('#addOneMsg').textContent = 'Buluta yazılıyor…';
       try {
-        AppCloud.upsertApproved([{ fa: fa, tr: tr, pron: pron, pos: pos, cat: '', exFa: exFa, exTr: exTr }]).then(function () {
+        AppCloud.upsertApproved([{ fa: fa, tr: tr, pron: normalizePron(fa, pron), pos: pos, cat: '', exFa: exFa, exTr: exTr }]).then(function () {
           upsert([entry], true);
           clearForm();
           $('#addOneMsg').textContent = 'Onaylı olarak eklendi: ' + fa + ' — ' + tr;
@@ -1476,6 +1507,8 @@
     item.appendChild(el('div', 'cw-fa', w.fa));
     item.appendChild(el('div', 'cw-tr', w.tr));
     if (w.pron) item.appendChild(el('div', 'cw-pron', w.pron));
+    const issues = pronIssues(w.fa, w.pron);
+    if (issues.length) item.appendChild(el('div', 'cw-pron', 'Pron: ' + issues.join(', ')));
     const actions = el('div', 'cw-actions');
     item.appendChild(actions);
     return { item: item, actions: actions };
@@ -1491,6 +1524,7 @@
     $('#btnCloudRejectAll').disabled = true;
     $('#btnCloudDeleteFound').disabled = true;
     cloudDupMode = false;
+    cloudPronAuditMode = false;
     cloudVisibleWords = [];
     $('#cloudStatus').textContent = 'Bekleyen kelimeler yükleniyor…';
     try {
@@ -1560,11 +1594,24 @@
       btnDup.textContent = cloudDupMode ? 'Tüm listeyi göster' : 'Tekrarları bul';
       btnDup.classList.toggle('primary', !cloudDupMode);
     }
+    const btnPron = $('#btnCloudPronAudit');
+    if (btnPron) {
+      btnPron.textContent = cloudPronAuditMode ? 'Pron denetimini kapat' : 'Pron denetimi';
+      btnPron.classList.toggle('primary', !cloudPronAuditMode);
+    }
     const dupHint = $('#cloudDupHint');
-    if (dupHint) dupHint.textContent = cloudDupMode ? 'Tekrar taraması açık. İstemediğin kaydı tek tek silebilirsin.' : 'Arama yapmana gerek yok; sistem aynı Farsça+Türkçe kayıtları bulur.';
+    if (dupHint) {
+      if (cloudPronAuditMode) dupHint.textContent = 'Pron denetimi açık: ق→q, غ→ğ, خ→x eşlemesi eksik/şüpheli kayıtlar listeleniyor.';
+      else if (cloudDupMode) dupHint.textContent = 'Tekrar taraması açık. İstemediğin kaydı tek tek silebilirsin.';
+      else dupHint.textContent = 'Arama yapmana gerek yok; sistem aynı Farsça+Türkçe kayıtları bulur. "Pron denetimi" ق/غ/خ karşılıklarını kontrol eder.';
+    }
 
     if (cloudDupMode) {
       renderCloudDuplicates(box, all);
+      return;
+    }
+    if (cloudPronAuditMode) {
+      renderCloudPronAudit(box, all);
       return;
     }
 
@@ -1617,6 +1664,71 @@
       less.addEventListener('click', function () { cloudShowAll = false; renderCloudWords(); });
       box.appendChild(less);
     }
+  }
+
+  function fixPronForWord(fa, pron) {
+    const src = String(fa || '');
+    let p = normalizePron(src, String(pron || ''));
+    const issues = pronIssues(src, p);
+    if (!issues.length) return p;
+    // Güvenli hedefli düzeltmeler: sadece ق/غ/خ karşılığı eksikse.
+    if (/[\u0642]/.test(src) && !/q|Q/.test(p)) {
+      p = p.replace(/k/g, 'q').replace(/K/g, 'Q').replace(/g/g, 'q').replace(/G/g, 'Q');
+    }
+    if (/[\u063A]/.test(src) && !/ğ|Ğ/.test(p)) {
+      p = p.replace(/gh/gi, 'ğ').replace(/g/g, 'ğ').replace(/G/g, 'Ğ');
+    }
+    if (/[\u062E]/.test(src) && !/[xX]/.test(p)) {
+      p = p.replace(/kh/gi, 'x').replace(/h/g, 'x').replace(/H/g, 'X');
+    }
+    return p;
+  }
+
+  function renderCloudPronAudit(box, all) {
+    const btnDel = $('#btnCloudDeleteFound');
+    btnDel.disabled = true;
+    cloudVisibleWords = [];
+
+    const flagged = all.filter(function (w) { return pronIssues(w.fa, w.pron).length; });
+    $('#cloudStatus').textContent = AppCloud.currentUser() + ' · ' + flagged.length + ' şüpheli pron kaydı';
+
+    if (!flagged.length) {
+      box.appendChild(el('div', 'cloud-empty', 'ق/غ/خ için şüpheli pron kaydı bulunamadı.'));
+      return;
+    }
+
+    const frag = document.createDocumentFragment();
+    flagged.slice(0, 200).forEach(function (w) {
+      const row = cloudItem(w);
+      const suggested = fixPronForWord(w.fa, w.pron);
+      const canFix = suggested !== String(w.pron || '') && pronIssues(w.fa, suggested).length === 0;
+      if (canFix) row.item.appendChild(el('div', 'cw-pron', 'Öneri: ' + suggested));
+
+      const edit = el('button', 'cloud-btn', 'Düzenle');
+      edit.type = 'button';
+      edit.addEventListener('click', function () { openCloudEdit(w); });
+
+      const fix = el('button', 'cloud-btn primary', 'Düzelt');
+      fix.type = 'button';
+      fix.disabled = !canFix;
+      fix.addEventListener('click', function () {
+        if (!canFix) return;
+        if (!confirm('"' + w.fa + '" pronu "' + suggested + '" olarak güncellensin mi?')) return;
+        fix.disabled = true;
+        try {
+          AppCloud.updateApproved(w.id, { fa: w.fa, tr: w.tr, pron: suggested, pos: w.pos, cat: w.cat, exFa: w.exFa, exTr: w.exTr }).then(function () {
+            toast('Pron düzeltildi');
+            syncCloud(true);
+            renderCloudWords();
+          }).catch(function (e) { fix.disabled = false; alert(e.message || 'Güncelleme hatası'); });
+        } catch (e) { fix.disabled = false; alert(e.message || 'Güncelleme hatası'); }
+      });
+
+      row.actions.append(edit, fix);
+      frag.appendChild(row.item);
+    });
+    box.appendChild(frag);
+    if (flagged.length > 200) box.appendChild(el('div', 'cloud-empty', 'İlk 200 şüpheli kayıt gösteriliyor. Düzeltildikçe liste yenilenir.'));
   }
 
   function renderCloudDuplicates(box, all) {
@@ -1794,7 +1906,7 @@
     if (!fa || !tr) { $('#cloudEditMsg').textContent = 'Farsça ve Türkçe gerekli.'; return; }
     const data = {
       fa: fa, tr: tr,
-      pron: $('#cloudEditPron').value.trim(),
+      pron: normalizePron(fa, $('#cloudEditPron').value.trim()),
       pos: $('#cloudEditPos').value.trim(),
       cat: '',
       exFa: $('#cloudEditExFa').value.trim(),
@@ -1823,7 +1935,7 @@
       const key = normFa(x.fa) + '::' + normTr(x.tr);
       if (seen.has(key)) return;
       seen.add(key);
-      plain.push({ fa: x.fa, tr: x.tr, pron: x.pron, pos: x.pos, cat: x.cat, exFa: x.exFa, exTr: x.exTr });
+      plain.push({ fa: x.fa, tr: x.tr, pron: normalizePron(x.fa, x.pron), pos: x.pos, cat: x.cat, exFa: x.exFa, exTr: x.exTr });
     });
     const skipped = lastImportSkipped ? ' · ' + lastImportSkipped + ' satır atlandı' : '';
     const deduped = items.length - plain.length;
@@ -1990,6 +2102,13 @@
     $('#cloudDeleteConfirm').addEventListener('keydown', function (e) { if (e.key === 'Enter') confirmCloudDelete(); });
     $('#btnCloudFindDup').addEventListener('click', function () {
       cloudDupMode = !cloudDupMode;
+      if (cloudDupMode) cloudPronAuditMode = false;
+      cloudShowAll = false;
+      if (cloudTab === 'words') renderCloudWords();
+    });
+    $('#btnCloudPronAudit').addEventListener('click', function () {
+      cloudPronAuditMode = !cloudPronAuditMode;
+      if (cloudPronAuditMode) cloudDupMode = false;
       cloudShowAll = false;
       if (cloudTab === 'words') renderCloudWords();
     });

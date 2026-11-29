@@ -44,7 +44,7 @@
     {
         "fa":  "خود",
         "tr":  "kendi; kendisi",
-        "pron":  "hod",
+        "pron":  "xod",
         "pos":  "zamir",
         "cat":  "temel"
     },
@@ -214,7 +214,7 @@
     {
         "fa":  "خیر",
         "tr":  "hayır",
-        "pron":  "heyr",
+        "pron":  "xeyr",
         "pos":  "ifade",
         "cat":  "günlük"
     },
@@ -276,28 +276,28 @@
     {
         "fa":  "شب بخیر",
         "tr":  "iyi geceler",
-        "pron":  "şab bahir",
+        "pron":  "şab baxir",
         "pos":  "ifade",
         "cat":  "günlük"
     },
     {
         "fa":  "روز بخیر",
         "tr":  "iyi günler",
-        "pron":  "ruz bahir",
+        "pron":  "ruz baxir",
         "pos":  "ifade",
         "cat":  "günlük"
     },
     {
         "fa":  "خداحافظ",
         "tr":  "hoşça kal; allahaısmarladık",
-        "pron":  "hodâhâfez",
+        "pron":  "xodâhâfez",
         "pos":  "ifade",
         "cat":  "günlük"
     },
     {
         "fa":  "ببخشید",
         "tr":  "affedersiniz; özür dilerim",
-        "pron":  "babahşid",
+        "pron":  "babaxşid",
         "pos":  "ifade",
         "cat":  "günlük",
         "exFa":  "ببخشید، ایستگاه کجاست؟",
@@ -327,7 +327,7 @@
     {
         "fa":  "من خوبم",
         "tr":  "iyiyim",
-        "pron":  "man hübam",
+        "pron":  "man xübam",
         "pos":  "ifade",
         "cat":  "günlük"
     },
@@ -383,7 +383,7 @@
     {
         "fa":  "من خسته ام",
         "tr":  "yorgunum",
-        "pron":  "man haste am",
+        "pron":  "man xaste am",
         "pos":  "ifade",
         "cat":  "günlük"
     },
@@ -656,7 +656,7 @@
     {
         "fa":  "داخل",
         "tr":  "içinde; iç",
-        "pron":  "dâhel",
+        "pron":  "dâxel",
         "pos":  "edat",
         "cat":  "temel"
     },
@@ -831,7 +831,7 @@
     {
         "fa":  "خیلی",
         "tr":  "çok",
-        "pron":  "heyli",
+        "pron":  "xeyli",
         "pos":  "zarf",
         "cat":  "temel",
         "exFa":  "خیلی خوب است.",
@@ -868,7 +868,7 @@
     {
         "fa":  "خوب",
         "tr":  "iyi",
-        "pron":  "hub",
+        "pron":  "xub",
         "pos":  "sıfat",
         "cat":  "temel",
         "exFa":  "کتاب خوبی است.",
@@ -1038,7 +1038,7 @@
     {
         "fa":  "سخت",
         "tr":  "zor; sert",
-        "pron":  "saht",
+        "pron":  "saxt",
         "pos":  "sıfat",
         "cat":  "temel"
     },
@@ -1101,7 +1101,7 @@
     {
         "fa":  "خصوصی",
         "tr":  "özel",
-        "pron":  "hosusi",
+        "pron":  "xosusi",
         "pos":  "sıfat",
         "cat":  "temel"
     },
@@ -1115,7 +1115,7 @@
     {
         "fa":  "شخصی",
         "tr":  "kişisel; şahsi",
-        "pron":  "şahsi",
+        "pron":  "şaxsi",
         "pos":  "sıfat",
         "cat":  "temel"
     },
@@ -1171,7 +1171,7 @@
     {
         "fa":  "مختلف",
         "tr":  "çeşitli; farklı",
-        "pron":  "mohtalef",
+        "pron":  "moxtalef",
         "pos":  "sıfat",
         "cat":  "temel"
     },
@@ -1213,7 +1213,7 @@
     {
         "fa":  "مخالف",
         "tr":  "karşıt; zıt",
-        "pron":  "mohâlef",
+        "pron":  "moxâlef",
         "pos":  "sıfat",
         "cat":  "temel"
     },
@@ -1614,7 +1614,7 @@
     {
         "fa":  "آخر",
         "tr":  "son",
-        "pron":  "âhar",
+        "pron":  "âxar",
         "pos":  "isim",
         "cat":  "zaman"
     },
@@ -1691,7 +1691,7 @@
     {
         "fa":  "خاکستری",
         "tr":  "gri",
-        "pron":  "hâkestari",
+        "pron":  "xâkestari",
         "pos":  "sıfat",
         "cat":  "renk"
     },
@@ -1740,7 +1740,7 @@
     {
         "fa":  "خانه",
         "tr":  "ev",
-        "pron":  "hâne",
+        "pron":  "xâne",
         "pos":  "isim",
         "cat":  "günlük",
         "exFa":  "این خانه من است.",
@@ -1756,7 +1756,7 @@
     {
         "fa":  "آشپزخانه",
         "tr":  "mutfak",
-        "pron":  "âşpazhâne",
+        "pron":  "âşpazxâne",
         "pos":  "isim",
         "cat":  "yemek"
     },
@@ -1819,7 +1819,7 @@
     {
         "fa":  "کتابخانه",
         "tr":  "kütüphane",
-        "pron":  "ketâbhâne",
+        "pron":  "ketâbxâne",
         "pos":  "isim",
         "cat":  "eğitim"
     },
@@ -1856,7 +1856,7 @@
     {
         "fa":  "خودکار",
         "tr":  "tükenmez kalem",
-        "pron":  "hodkâr",
+        "pron":  "xodkâr",
         "pos":  "isim",
         "cat":  "eğitim"
     },
@@ -2140,7 +2140,7 @@
     {
         "fa":  "تخم مرغ",
         "tr":  "yumurta",
-        "pron":  "tohm-e morğ",
+        "pron":  "toxm-e morğ",
         "pos":  "isim",
         "cat":  "yemek"
     },
@@ -2189,7 +2189,7 @@
     {
         "fa":  "خیار",
         "tr":  "salatalık",
-        "pron":  "hiyâr",
+        "pron":  "xiyâr",
         "pos":  "isim",
         "cat":  "yemek"
     },
@@ -2392,14 +2392,14 @@
     {
         "fa":  "پختن",
         "tr":  "pişirmek",
-        "pron":  "pohtan",
+        "pron":  "poxtan",
         "pos":  "fiil",
         "cat":  "yemek"
     },
     {
         "fa":  "خوردن",
         "tr":  "yemek (fiil)",
-        "pron":  "hordan",
+        "pron":  "xordan",
         "pos":  "fiil",
         "cat":  "yemek"
     },
@@ -2483,7 +2483,7 @@
     {
         "fa":  "خیابان",
         "tr":  "sokak; cadde",
-        "pron":  "hiyâbân",
+        "pron":  "xiyâbân",
         "pos":  "isim",
         "cat":  "yer"
     },
@@ -2623,7 +2623,7 @@
     {
         "fa":  "یخ",
         "tr":  "buz",
-        "pron":  "yoh",
+        "pron":  "yox",
         "pos":  "isim",
         "cat":  "doğa"
     },
@@ -2651,7 +2651,7 @@
     {
         "fa":  "خورشید",
         "tr":  "güneş",
-        "pron":  "horşid",
+        "pron":  "xorşid",
         "pos":  "isim",
         "cat":  "doğa"
     },
@@ -2686,7 +2686,7 @@
     {
         "fa":  "رودخانه",
         "tr":  "nehir",
-        "pron":  "rudhâne",
+        "pron":  "rudxâne",
         "pos":  "isim",
         "cat":  "doğa"
     },
@@ -2714,7 +2714,7 @@
     {
         "fa":  "درخت",
         "tr":  "ağaç",
-        "pron":  "deraht",
+        "pron":  "deraxt",
         "pos":  "isim",
         "cat":  "doğa"
     },
@@ -2812,7 +2812,7 @@
     {
         "fa":  "خر",
         "tr":  "eşek",
-        "pron":  "har",
+        "pron":  "xar",
         "pos":  "isim",
         "cat":  "doğa"
     },
@@ -2870,7 +2870,7 @@
     {
         "fa":  "بخار",
         "tr":  "buhar",
-        "pron":  "bohâr",
+        "pron":  "boxâr",
         "pos":  "isim",
         "cat":  "doğa"
     },
@@ -2898,7 +2898,7 @@
     {
         "fa":  "خاک",
         "tr":  "toprak",
-        "pron":  "hâk",
+        "pron":  "xâk",
         "pos":  "isim",
         "cat":  "doğa"
     },
@@ -3138,7 +3138,7 @@
     {
         "fa":  "خلاصه",
         "tr":  "özet",
-        "pron":  "holâse",
+        "pron":  "xolâse",
         "pos":  "isim",
         "cat":  "eğitim"
     },
@@ -3341,7 +3341,7 @@
     {
         "fa":  "خبر",
         "tr":  "haber",
-        "pron":  "habar",
+        "pron":  "xabar",
         "pos":  "isim",
         "cat":  "teknoloji"
     },
@@ -3369,7 +3369,7 @@
     {
         "fa":  "ذخیره کردن",
         "tr":  "kaydetmek",
-        "pron":  "zahire kardan",
+        "pron":  "zaxire kardan",
         "pos":  "fiil",
         "cat":  "teknoloji"
     },
@@ -3439,7 +3439,7 @@
     {
         "fa":  "خروج",
         "tr":  "çıkış",
-        "pron":  "horuj",
+        "pron":  "xoruj",
         "pos":  "isim",
         "cat":  "teknoloji"
     },
@@ -3467,7 +3467,7 @@
     {
         "fa":  "انتخاب کردن",
         "tr":  "seçmek",
-        "pron":  "entehâb kardan",
+        "pron":  "entexâb kardan",
         "pos":  "fiil",
         "cat":  "teknoloji"
     },
@@ -3677,7 +3677,7 @@
     {
         "fa":  "خواهر",
         "tr":  "kız kardeş",
-        "pron":  "hâhar",
+        "pron":  "xâhar",
         "pos":  "isim",
         "cat":  "aile"
     },
@@ -3705,7 +3705,7 @@
     {
         "fa":  "خاله",
         "tr":  "teyze",
-        "pron":  "hâle",
+        "pron":  "xâle",
         "pos":  "isim",
         "cat":  "aile"
     },
@@ -3726,7 +3726,7 @@
     {
         "fa":  "خانواده",
         "tr":  "aile",
-        "pron":  "hânevâde",
+        "pron":  "xânevâde",
         "pos":  "isim",
         "cat":  "aile"
     },
@@ -3798,7 +3798,7 @@
     {
         "fa":  "دختر",
         "tr":  "kız",
-        "pron":  "dohtar",
+        "pron":  "doxtar",
         "pos":  "isim",
         "cat":  "aile"
     },
@@ -3840,7 +3840,7 @@
     {
         "fa":  "خوشحال",
         "tr":  "mutlu; sevinçli",
-        "pron":  "hoşhâl",
+        "pron":  "xoşhâl",
         "pos":  "sıfat",
         "cat":  "duygu"
     },
@@ -3854,7 +3854,7 @@
     {
         "fa":  "خسته",
         "tr":  "yorgun",
-        "pron":  "haste",
+        "pron":  "xaste",
         "pos":  "sıfat",
         "cat":  "sağlık"
     },
@@ -4071,7 +4071,7 @@
     {
         "fa":  "خوابیدن",
         "tr":  "uyumak",
-        "pron":  "hâbidan",
+        "pron":  "xâbidan",
         "pos":  "fiil",
         "cat":  "günlük"
     },
@@ -4178,7 +4178,7 @@
     {
         "fa":  "خواندن",
         "tr":  "okumak",
-        "pron":  "hândan",
+        "pron":  "xândan",
         "pos":  "fiil",
         "cat":  "eğitim"
     },
@@ -4241,7 +4241,7 @@
     {
         "fa":  "خواستن",
         "tr":  "istemek",
-        "pron":  "hâstan",
+        "pron":  "xâstan",
         "pos":  "fiil",
         "cat":  "günlük"
     },
@@ -4409,21 +4409,21 @@
     {
         "fa":  "خریدن",
         "tr":  "satın almak",
-        "pron":  "haridan",
+        "pron":  "xaridan",
         "pos":  "fiil",
         "cat":  "iş"
     },
     {
         "fa":  "فروختن",
         "tr":  "satmak",
-        "pron":  "foruhtan",
+        "pron":  "foruxtan",
         "pos":  "fiil",
         "cat":  "iş"
     },
     {
         "fa":  "پول خرد",
         "tr":  "bozuk para",
-        "pron":  "pul-e hord",
+        "pron":  "pul-e xord",
         "pos":  "isim",
         "cat":  "iş"
     },
@@ -4458,14 +4458,14 @@
     {
         "fa":  "خطر",
         "tr":  "tehlike; risk",
-        "pron":  "hatar",
+        "pron":  "xatar",
         "pos":  "isim",
         "cat":  "günlük"
     },
     {
         "fa":  "خطرناک",
         "tr":  "tehlikeli",
-        "pron":  "hatarnâk",
+        "pron":  "xatarnâk",
         "pos":  "sıfat",
         "cat":  "günlük"
     },
@@ -4689,7 +4689,7 @@
     {
         "fa":  "چرخیدن",
         "tr":  "dönmek",
-        "pron":  "çarhidan",
+        "pron":  "çarxidan",
         "pos":  "fiil",
         "cat":  "günlük"
     },
@@ -4773,7 +4773,7 @@
     {
         "fa":  "تاریخ",
         "tr":  "tarih",
-        "pron":  "târih",
+        "pron":  "târix",
         "pos":  "isim",
         "cat":  "eğitim"
     },
@@ -4850,7 +4850,7 @@
     {
         "fa":  "خیال",
         "tr":  "hayal; düşünce",
-        "pron":  "hiyâl",
+        "pron":  "xiyâl",
         "pos":  "isim",
         "cat":  "duygu"
     },
@@ -4864,7 +4864,7 @@
     {
         "fa":  "خواب",
         "tr":  "uyku; rüya",
-        "pron":  "hâb",
+        "pron":  "xâb",
         "pos":  "isim",
         "cat":  "duygu"
     },
@@ -4969,7 +4969,7 @@
     {
         "fa":  "خدا",
         "tr":  "Tanrı; Allah",
-        "pron":  "hodâ",
+        "pron":  "xodâ",
         "pos":  "isim",
         "cat":  "günlük"
     },
@@ -5032,14 +5032,14 @@
     {
         "fa":  "خارجی",
         "tr":  "yabancı; dış; harici",
-        "pron":  "hâreji",
+        "pron":  "xâreji",
         "pos":  "sıfat",
         "cat":  "günlük"
     },
     {
         "fa":  "داخلی",
         "tr":  "iç; yerli; dahili",
-        "pron":  "dâheli",
+        "pron":  "dâxeli",
         "pos":  "sıfat",
         "cat":  "günlük"
     },
@@ -5123,14 +5123,14 @@
     {
         "fa":  "دلخواه",
         "tr":  "isteğe bağlı; dilediğiniz",
-        "pron":  "delhâh",
+        "pron":  "delxâh",
         "pos":  "sıfat",
         "cat":  "teknoloji"
     },
     {
         "fa":  "انتخاب",
         "tr":  "seçim",
-        "pron":  "entehâb",
+        "pron":  "entexâb",
         "pos":  "isim",
         "cat":  "teknoloji"
     },
