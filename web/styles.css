@@ -68,13 +68,13 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .brand { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1; }
 .brand-mark {
   width: 46px; height: 46px; flex: 0 0 46px;
-  border-radius: 14px;
-  background: linear-gradient(160deg, #0b1c30, #2a6296);
+  border-radius: 12px;
+  background: transparent;
   overflow: hidden;
-  display: grid; place-items: center;
-  box-shadow: 0 4px 14px rgba(11, 28, 48, .22);
+  padding: 0;
+  box-shadow: none;
 }
-.brand-mark img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.brand-mark img { width: 100%; height: 100%; object-fit: cover; display: block; border-radius: inherit; }
 .brand-text { min-width: 0; }
 .brand-text h1 { margin: 0; font-size: 1.05rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .brand-text p { margin: 2px 0 0; font-size: .74rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
