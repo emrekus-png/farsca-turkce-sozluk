@@ -67,6 +67,12 @@
   let cloudDupMode = false;
   let cloudPronAuditMode = false;
 
+  // Donanımsal geri tuşu için gezinme yığınları.
+  // sheetStack: o anda açık paneller (üsttekiler sonda).
+  // tabStack: gezilen sekmeler (her zaman 'search' ile başlar).
+  const sheetStack = [];
+  const tabStack = ['search'];
+
   const STORY_LEVELS = [
     { key: 'zor', label: 'Zor' },
     { key: 'orta', label: 'Orta' },
@@ -983,6 +989,7 @@
   function switchTab(name) {
     $$('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
     $$('.view').forEach((v) => v.classList.toggle('active', v.id === 'view-' + name));
+    if (tabStack[tabStack.length - 1] !== name) tabStack.push(name);
     if (name === 'favorites') renderFavorites();
     if (name === 'history') renderHistory();
     if (name === 'reading') renderReading();
@@ -1434,8 +1441,56 @@
     applySettings();
   }
 
-  function openSheet(id) { $('#' + id).hidden = false; }
-  function closeSheet(id) { $('#' + id).hidden = true; }
+  function openSheet(id) {
+    const node = $('#' + id);
+    if (!node) return;
+    node.hidden = false;
+    if (sheetStack.indexOf(id) === -1) sheetStack.push(id);
+  }
+
+  function closeSheet(id) {
+    const node = $('#' + id);
+    if (!node) return;
+    node.hidden = true;
+    const i = sheetStack.indexOf(id);
+    if (i !== -1) sheetStack.splice(i, 1);
+  }
+
+  function getAppPlugin() {
+    try {
+      const cap = window.Capacitor;
+      if (!cap) return null;
+      const headers = cap.PluginHeaders || [];
+      const hasNative = headers.some(function (h) { return h && h.name === 'App'; });
+      if (!hasNative) return null; // tarayıcı önizlemesi
+      if (!cap.Plugins) cap.Plugins = {};
+      if (!cap.Plugins.App && typeof cap.registerPlugin === 'function') cap.registerPlugin('App');
+      return cap.Plugins.App || null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  // Android geri tuşu / Escape için tek gezinme noktası.
+  function handleBack() {
+    if (sheetStack.length) {
+      closeSheet(sheetStack[sheetStack.length - 1]);
+      return;
+    }
+    if (tabStack.length > 1) {
+      tabStack.pop();
+      switchTab(tabStack[tabStack.length - 1]);
+      return;
+    }
+    try {
+      const app = getAppPlugin();
+      if (app && typeof app.exitApp === 'function') {
+        app.exitApp();
+        return;
+      }
+    } catch (e) {}
+    // Tarayıcı önizlemesinde native çıkış yok; zaten ana sayfayı gösteriyoruz.
+  }
 
   function applyAdmin() {
     $('#adminTools').hidden = !isAdmin;
@@ -2013,7 +2068,7 @@
     $('#cloudEditExFa').value = w.exFa || '';
     $('#cloudEditExTr').value = w.exTr || '';
     $('#cloudEditMsg').textContent = '';
-    closeSheet('cloudAdminSheet');
+    // Bulut yönetimi paneli altta açık kalsın; geri tuşu düzenlemeyi kapatıp ona döner.
     openSheet('cloudEditSheet');
   }
 
@@ -2139,7 +2194,7 @@
     $('#btnSettings').addEventListener('click', () => { syncSettingsUI(); openSheet('settingsSheet'); });
     $$('[data-close]').forEach((b) => b.addEventListener('click', () => closeSheet(b.dataset.close)));
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') { closeSheet('settingsSheet'); closeSheet('addSheet'); closeSheet('importSheet'); closeSheet('adminSheet'); closeSheet('cloudLoginSheet'); closeSheet('cloudAdminSheet'); closeSheet('cloudEditSheet'); closeSheet('cloudDeleteSheet'); closeSheet('conjSheet'); closeSheet('updateSheet'); }
+      if (e.key === 'Escape') handleBack();
     });
 
     $('#setAppName').addEventListener('change', (e) => { settings.appName = e.target.value; commitSettings(); });
@@ -2336,6 +2391,16 @@
   /* ============================== Başlat ============================== */
 
   bind();
+
+  // Android geri tuşunu Capacitor App eklentisiyle yakala.
+  // Dinleyici kaydedildiğinde varsayılan "hemen çık" davranışı kapanır.
+  try {
+    const app = getAppPlugin();
+    if (app && typeof app.addListener === 'function') {
+      app.addListener('backButton', function () { handleBack(); }).catch(function () {});
+    }
+  } catch (e) {}
+
   applySettings();
   applyAdmin();
   refreshPool();
