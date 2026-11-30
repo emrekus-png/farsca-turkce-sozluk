@@ -132,14 +132,16 @@
         <button class="icon-btn" type="button" data-close="settingsSheet" aria-label="Kapat">×</button>
       </div>
       <div class="sheet-body">
-        <label class="field">
-          <span>Uygulama adı</span>
-          <input id="setAppName" type="text" maxlength="40" placeholder="Kolay Farsça Sözlük">
-        </label>
-        <label class="field">
-          <span>Alt başlık</span>
-          <input id="setSubtitle" type="text" maxlength="60" placeholder="Senin sözlüğün">
-        </label>
+        <div id="brandingFields" hidden>
+          <label class="field">
+            <span>Uygulama adı</span>
+            <input id="setAppName" type="text" maxlength="40" placeholder="Kolay Farsça Sözlük">
+          </label>
+          <label class="field">
+            <span>Alt başlık</span>
+            <input id="setSubtitle" type="text" maxlength="60" placeholder="Senin sözlüğün">
+          </label>
+        </div>
         <div class="field">
           <span>Tema</span>
           <div class="segmented" id="setTheme">

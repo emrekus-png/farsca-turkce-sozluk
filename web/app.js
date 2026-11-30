@@ -1536,13 +1536,21 @@
     const rgb = hexToRgb(settings.color);
     root.style.setProperty('--on-accent', onAccent(rgb));
     root.style.setProperty('--accent-soft', 'rgba(' + rgb + ',.14)');
-    $('#appTitle').textContent = settings.appName || DEFAULT_SETTINGS.appName;
-    $('#appSubtitle').textContent = settings.subtitle || '';
-    document.title = settings.appName || DEFAULT_SETTINGS.appName;
+    applyBranding();
 
     $$('#dirRow .chip').forEach((b) => b.classList.toggle('active', b.dataset.dir === settings.dir));
     $$('#quizDirRow .chip, .quiz-dirs .chip').forEach((b) => b.classList.toggle('active', b.dataset.quizDir === settings.quizDir));
     syncSettingsUI();
+  }
+
+  // Uygulama adı/alt başlık marka alanıdır: sadece yönetici değiştirebilir.
+  // Misafirde kayıtlı özel ad olsa bile başlık varsayılan olarak kalır; admin girişinde geri gelir.
+  function applyBranding() {
+    const name = isAdmin ? (settings.appName || DEFAULT_SETTINGS.appName) : DEFAULT_SETTINGS.appName;
+    const sub = isAdmin ? (settings.subtitle || '') : '';
+    $('#appTitle').textContent = name;
+    $('#appSubtitle').textContent = sub;
+    document.title = name;
   }
 
   function hexToRgb(hex) {
@@ -1630,8 +1638,11 @@
   function applyAdmin() {
     $('#adminTools').hidden = !isAdmin;
     if (!isAdmin) closeSheet('importSheet');
+    const branding = $('#brandingFields');
+    if (branding) branding.hidden = !isAdmin;
     const wipe = $('#btnWipeCloud');
     if (wipe) wipe.hidden = !(isAdmin && cloudAuthed && window.AppCloud && AppCloud.isAdmin());
+    applyBranding();
   }
 
   function adminLogin() {
@@ -2518,8 +2529,8 @@
       if (e.key === 'Escape') handleBack();
     });
 
-    $('#setAppName').addEventListener('change', (e) => { settings.appName = e.target.value; commitSettings(); });
-    $('#setSubtitle').addEventListener('change', (e) => { settings.subtitle = e.target.value; commitSettings(); });
+    $('#setAppName').addEventListener('change', (e) => { if (!isAdmin) return; settings.appName = e.target.value; commitSettings(); });
+    $('#setSubtitle').addEventListener('change', (e) => { if (!isAdmin) return; settings.subtitle = e.target.value; commitSettings(); });
     $('#setTheme').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { settings.theme = b.dataset.value; commitSettings(); } });
     $('#setFont').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { settings.font = b.dataset.value; commitSettings(); } });
     $('#setColor').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { settings.color = b.dataset.value; commitSettings(); } });
