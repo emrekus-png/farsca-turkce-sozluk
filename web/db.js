@@ -6,6 +6,7 @@
   const KEY_CLOUD = 'fatr.cloud.v1';
   const KEY_REV = 'fatr.rev.v1';
   const KEY_HIDDEN = 'fatr.hiddenSeeds.v1';
+  const KEY_RESOLVED = 'fatr.resolvedSuggestions.v1';
   const BATCH_SIZE = 500; // Firestore tek batch işlem sınırı
 
   let auth = null;
@@ -205,6 +206,31 @@
     }).catch(function () { return load(KEY_HIDDEN, []); });
   }
 
+  // Reddedilen/uygulanan önerileri meta/words içinde tutar; misafirler okuyabilir.
+  function suggestionKey(doc) {
+    return String((doc && doc.suggestionKey) || (doc && doc.targetId) || (doc && doc.id) || '');
+  }
+
+  function markSuggestionResolved(key) {
+    ensure();
+    if (!admin) return Promise.reject(new Error('Bu hesap yönetici değil'));
+    const k = String(key || '');
+    if (!k) return Promise.resolve();
+    return store.collection('meta').doc('words').set({
+      resolvedSuggestions: firebase.firestore.FieldValue.arrayUnion(k)
+    }, { merge: true }).catch(function () {});
+  }
+
+  function pullResolvedSuggestions() {
+    if (!ready || !online()) return Promise.resolve(load(KEY_RESOLVED, []));
+    return store.collection('meta').doc('words').get().then(function (d) {
+      const data = d.data() || {};
+      const list = Array.isArray(data.resolvedSuggestions) ? data.resolvedSuggestions : [];
+      save(KEY_RESOLVED, list);
+      return list;
+    }).catch(function () { return load(KEY_RESOLVED, []); });
+  }
+
   // Misafir tek eklemede kelimenin zaten onaylı olup olmadığını kontrol et.
   // Hem yeni sanitize ID hem eski fa::tr ID'ye bak (geriye uyumluluk).
   function existsApproved(id) {
@@ -235,6 +261,7 @@
     const original = clean((item && item.original) || {});
     return store.collection('pending').add({
       kind: 'fix',
+      suggestionKey: String((item && item.suggestionKey) || ''),
       targetId: String((item && item.targetId) || docId(original)),
       targetSeed: !!(item && item.targetSeed),
       seedKey: String((item && item.seedKey) || ''),
@@ -273,6 +300,7 @@
     const original = clean((doc && doc.original) || {});
     if (!suggested.fa || !suggested.tr) return Promise.reject(new Error('Öneride Farsça ve Türkçe gerekli'));
     const pendingRef = store.collection('pending').doc(doc.id);
+    const resolvedKey = suggestionKey(doc);
 
     if (doc.targetSeed) {
       const oldKey = String(doc.seedKey || (original.fa + '|' + original.tr));
@@ -281,7 +309,7 @@
         return keyChanged ? hideSeed(oldKey) : null;
       }).then(function () {
         return pendingRef.delete();
-      }).then(bumpRevision);
+      }).then(function () { return markSuggestionResolved(resolvedKey); }).then(bumpRevision);
     }
 
     const oldId = docId(String(doc.targetId || docId(original)));
@@ -292,7 +320,9 @@
       updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
     }));
     batch.delete(pendingRef);
-    return batch.commit().then(bumpRevision);
+    return batch.commit()
+      .then(function () { return markSuggestionResolved(resolvedKey); })
+      .then(bumpRevision);
   }
 
   function applySuggestionMany(items) {
@@ -309,6 +339,34 @@
     ensure();
     if (!admin) return Promise.reject(new Error('Bu hesap yönetici değil'));
     return store.collection('pending').doc(id).delete();
+  }
+
+  // Öneriyi reddet: misafirin "bekliyor" işaretini kaldırmak için çözüldü kaydı yaz.
+  function rejectSuggestion(doc) {
+    ensure();
+    if (!admin) return Promise.reject(new Error('Bu hesap yönetici değil'));
+    return markSuggestionResolved(suggestionKey(doc)).then(function () {
+      return store.collection('pending').doc(doc.id).delete();
+    });
+  }
+
+  function rejectSuggestions(items) {
+    ensure();
+    if (!admin) return Promise.reject(new Error('Bu hesap yönetici değil'));
+    const list = (items || []).filter(function (x) { return x && x.id; });
+    if (!list.length) return Promise.resolve(0);
+    const keys = Array.from(new Set(list.map(suggestionKey).filter(Boolean)));
+    return keys.reduce(function (chain, key) {
+      return chain.then(function () { return markSuggestionResolved(key); });
+    }, Promise.resolve()).then(function () {
+      return chunk(list, BATCH_SIZE).reduce(function (chain, part) {
+        return chain.then(function () {
+          const batch = store.batch();
+          part.forEach(function (doc) { batch.delete(store.collection('pending').doc(doc.id)); });
+          return batch.commit();
+        });
+      }, Promise.resolve());
+    }).then(function () { return list.length; });
   }
 
   function approveMany(items) {
@@ -456,7 +514,11 @@
     applySuggestionMany: applySuggestionMany,
     hideSeed: hideSeed,
     pullHiddenSeeds: pullHiddenSeeds,
+    pullResolvedSuggestions: pullResolvedSuggestions,
+    markSuggestionResolved: markSuggestionResolved,
     reject: reject,
+    rejectSuggestion: rejectSuggestion,
+    rejectSuggestions: rejectSuggestions,
     approveMany: approveMany,
     rejectMany: rejectMany,
     upsertApproved: upsertApproved,

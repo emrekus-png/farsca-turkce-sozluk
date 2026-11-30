@@ -1374,6 +1374,7 @@
     outbox.push({
       id: 'fix::' + editingSuggestion.id,
       kind: 'fix',
+      suggestionKey: editingSuggestion.id,
       targetId: editingSuggestion.targetId,
       targetSeed: editingSuggestion.targetSeed,
       seedKey: editingSuggestion.seedKey,
@@ -1681,11 +1682,27 @@
       const approvedIds = new Set(list.map(function (x) { return x.wordId || x.id; }));
       submittedIds = submittedIds.filter(function (id) { return !approvedIds.has(id); });
       saveSubmitted();
-      try { return AppCloud.pullHiddenSeeds ? AppCloud.pullHiddenSeeds() : null; } catch (e) { return null; }
-    }).then(function (hidden) {
+      try {
+        return Promise.all([
+          (function () { try { return AppCloud.pullHiddenSeeds ? AppCloud.pullHiddenSeeds() : null; } catch (e) { return null; } })(),
+          (function () { try { return AppCloud.pullResolvedSuggestions ? AppCloud.pullResolvedSuggestions() : null; } catch (e) { return null; } })()
+        ]);
+      } catch (e) { return [null, null]; }
+    }).then(function (cloudMeta) {
+      const hidden = cloudMeta[0];
+      const resolved = cloudMeta[1];
       if (Array.isArray(hidden) && hidden.length) {
         hiddenSeeds = Array.from(new Set(hiddenSeeds.concat(hidden)));
         saveHiddenSeeds();
+      }
+      if (Array.isArray(resolved) && resolved.length) {
+        const done = new Set(resolved);
+        const before = suggestedIds.length;
+        suggestedIds = suggestedIds.filter(function (id) { return !done.has(id); });
+        if (suggestedIds.length !== before) saveSuggested();
+        const outBefore = outbox.length;
+        outbox = outbox.filter(function (x) { return !(x.kind === 'fix' && done.has(x.suggestionKey)); });
+        if (outbox.length !== outBefore) saveOutbox();
       }
       refreshPool();
       renderResults();
@@ -1937,8 +1954,9 @@
             if (!confirm('Bu düzeltme önerisi reddedilecek. Emin misin?')) return;
             no.disabled = true;
             try {
-              AppCloud.reject(w.id).then(function () {
+              AppCloud.rejectSuggestion(w).then(function () {
                 toast('Öneri reddedildi');
+                syncCloud();
                 renderCloudSuggestions();
               }).catch(function (e) { no.disabled = false; alert(e.message || 'Silme hatası'); });
             } catch (e) { no.disabled = false; alert(e.message || 'Silme hatası'); }
@@ -2321,9 +2339,10 @@
     $('#btnSuggestionApplyAll').disabled = true;
     $('#btnSuggestionRejectAll').disabled = true;
     try {
-      AppCloud.rejectMany(pendingSuggestions.map(function (w) { return w.id; })).then(function () {
+      AppCloud.rejectSuggestions(pendingSuggestions).then(function () {
         toast(n + ' öneri reddedildi');
         pendingSuggestions = [];
+        syncCloud();
         renderCloudSuggestions();
       }).catch(function (e) {
         $('#cloudStatus').textContent = e.message || 'Red hatası';
@@ -2504,6 +2523,7 @@
     $('#btnResetData').addEventListener('click', () => {
       if (!confirm('Favoriler, geçmiş, eklediğin kelimeler ve ayarlar silinecek. Emin misin?')) return;
       Object.values(KEYS).forEach((k) => { try { localStorage.removeItem(k); } catch (e) {} });
+      try { localStorage.removeItem('fatr.resolvedSuggestions.v1'); } catch (e) {}
       location.reload();
     });
 
@@ -2533,6 +2553,7 @@
       }).then(function (res) {
         Object.values(KEYS).forEach(function (k) { try { localStorage.removeItem(k); } catch (e) {} });
         try { localStorage.removeItem('fatr.hiddenSeeds.v1'); } catch (e) {}
+        try { localStorage.removeItem('fatr.resolvedSuggestions.v1'); } catch (e) {}
         try { localStorage.removeItem('fatr.rev.v1'); } catch (e) {}
         toast('Bulut temizlendi: ' + res.words + ' onaylı, ' + res.pending + ' bekleyen kayıt silindi');
         setTimeout(function () { location.reload(); }, 700);
