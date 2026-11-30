@@ -708,8 +708,9 @@
     if (words.length > 1) {
       const hay = targets.join(' ');
       const hits = words.filter((w) => hay.includes(w)).length;
+      // Yalnızca sorgudaki bütün kelimeler geçiyorsa eşleşme say.
+      // "alay etmek" aramasında sadece "etmek" geçen kayıtlar listeye dolmasın.
       if (hits === words.length) best = Math.max(best, 58);
-      else if (hits > 0) best = Math.max(best, 28 + hits * 9);
     }
     // Sırası bozuk eski içe aktarımlarda Farsça kelime "tr" veya "pron" alanına
     // düşmüş olabilir; yine de bulunabilsin.
@@ -737,6 +738,22 @@
       }
     }
     return best;
+  }
+
+  // "alay etmek" gibi çok kelimeli aramalarda tek kelimeye düşerken
+  // yardımcı fiilleri atlarız; yoksa "etmek" geçen her kayıt gelir.
+  const TR_AUX_VERBS = new Set([
+    'etmek', 'olmak', 'yapmak', 'vermek', 'almak', 'gelmek', 'gitmek', 'kalmak',
+    'cikmak', 'girmek', 'bulmak', 'demek', 'gormek', 'bilmek', 'istemek',
+    'gerekmek', 'baslamak', 'durmak', 'koymak', 'tutmak', 'birakmak', 'gecmek',
+    'atmak', 'vurmak', 'surmek',
+  ]);
+  const WORD_SPLIT = /[\s,;:.!?()\[\]{}"'“”‘’\/\\|–—-]+/;
+
+  function tokenHas(t, word) {
+    if (!t || !word) return false;
+    if (t === word) return true;
+    return t.split(WORD_SPLIT).includes(word);
   }
 
   const TR_IRREG_INF = { di: 'de', yi: 'ye' };
@@ -815,6 +832,23 @@
       .slice(0, 60)
       .map((x) => x.e);
     if (scored.length) return { list: scored, similar: [] };
+    // Çok kelimeli sorguda hiçbir kayıt bütün kelimeleri içermiyorsa,
+    // yardımcı fiil olmayan ilk anlamlı kelimeyle "Benzer kelimeler" göster.
+    const qWords = nq.split(' ').filter((w) => w.length >= 3);
+    if (qWords.length > 1) {
+      const key = qWords.find((w) => !TR_AUX_VERBS.has(w)) || qWords[0];
+      const near = pool
+        .filter((e) => {
+          const targets = dir === 'fa-tr' ? [e.nfa] : dir === 'tr-fa' ? [e.ntr] : [e.nfa, e.ntr];
+          return targets.some((t) => tokenHas(t, key));
+        })
+        .map((e) => ({ e, s: scoreStrong(e, key, dir) }))
+        .filter((x) => x.s > 0)
+        .sort((a, b) => b.s - a.s || a.e.fa.localeCompare(b.e.fa, 'tr'))
+        .slice(0, 5)
+        .map((x) => x.e);
+      if (near.length) return { list: [], similar: near };
+    }
     const similar = pool
       .map((e) => ({ e, s: scoreFuzzy(e, nq, dir) }))
       .filter((x) => x.s > 0)
