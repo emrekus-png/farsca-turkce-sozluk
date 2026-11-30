@@ -204,7 +204,7 @@
         <button class="icon-btn" type="button" data-close="addSheet" aria-label="Kapat">×</button>
       </div>
       <div class="sheet-body">
-        <p class="muted small">- Eklemek istediğiniz kelimeyi ve telaffuzunu belirtilen yerlere giriniz. (Farsça ve Türkçe)<br>- Dilerseniz eklediğiniz kelimeyle Farsça ve Türkçe örnek cümle de girebilirsiniz.</p>
+        <p class="muted small" id="addSheetIntro">- Eklemek istediğiniz kelimeyi ve telaffuzunu belirtilen yerlere giriniz. (Farsça ve Türkçe)<br>- Dilerseniz eklediğiniz kelimeyle Farsça ve Türkçe örnek cümle de girebilirsiniz.</p>
         <label class="field">
           <span>Farsça *</span>
           <input id="newFa" type="text" dir="rtl" spellcheck="false" placeholder="کتاب">
@@ -321,10 +321,15 @@
         <div class="cloud-tabs">
           <button class="chip active" data-cloud-tab="queue" type="button">Onay kuyruğu</button>
           <button class="chip" data-cloud-tab="words" type="button">Bulut kelimeleri</button>
+          <button class="chip" data-cloud-tab="suggestions" type="button">Öneriler</button>
         </div>
         <div class="cloud-bulk" id="cloudBulkBar">
           <button class="cloud-btn primary" id="btnCloudApproveAll" type="button">Tümünü onayla</button>
           <button class="cloud-btn danger" id="btnCloudRejectAll" type="button">Tümünü reddet</button>
+        </div>
+        <div class="cloud-bulk" id="cloudSuggestionBar" hidden>
+          <button class="cloud-btn primary" id="btnSuggestionApplyAll" type="button">Tümünü uygula</button>
+          <button class="cloud-btn danger" id="btnSuggestionRejectAll" type="button">Tümünü reddet</button>
         </div>
         <div class="cloud-search" id="cloudSearchBar" hidden>
           <input id="cloudSearch" type="search" placeholder="Bulut kelimelerinde ara…" autocomplete="off">

@@ -5,6 +5,7 @@
   const CFG = window.FIREBASE_CONFIG;
   const KEY_CLOUD = 'fatr.cloud.v1';
   const KEY_REV = 'fatr.rev.v1';
+  const KEY_HIDDEN = 'fatr.hiddenSeeds.v1';
   const BATCH_SIZE = 500; // Firestore tek batch işlem sınırı
 
   let auth = null;
@@ -61,11 +62,15 @@
   }
 
   function fromDoc(doc) {
-    const d = clean(doc.data() || {});
+    const raw = doc.data() || {};
+    const d = clean(raw);
     const wid = wordId(d);
+    // kind/targetId/original/suggested gibi ek alanları koru; onay kuyruğu bunları kullanır.
+    const extra = {};
+    Object.keys(raw).forEach(function (k) { if (!(k in d)) extra[k] = raw[k]; });
     // Eski kayıtların doc.id'si fa::tr idi, yeniler sanitize docId.
     // İkisini de tutuyoruz ki tekrar kontrolü ve silme güvenilir olsun.
-    return Object.assign({ id: doc.id, wordId: wid, docId: doc.id, legacyId: wid }, d);
+    return Object.assign({ id: doc.id, wordId: wid, docId: doc.id, legacyId: wid }, extra, d);
   }
 
   function ensure() {
@@ -180,6 +185,26 @@
       .catch(function () {}); // kuralda meta satırı yoksa yazmayı engelleme
   }
 
+  // Gömülü kelime override'larında eski anahtarı buluttan da gizle.
+  function hideSeed(key) {
+    ensure();
+    if (!admin) return Promise.reject(new Error('Bu hesap yönetici değil'));
+    if (!key) return Promise.resolve();
+    return store.collection('meta').doc('hiddenSeeds')
+      .set({ keys: firebase.firestore.FieldValue.arrayUnion(String(key)) }, { merge: true })
+      .then(bumpRevision).catch(function () {}); // meta yazımına izin yoksa yerel override yeterli
+  }
+
+  function pullHiddenSeeds() {
+    if (!ready || !online()) return Promise.resolve(load(KEY_HIDDEN, []));
+    return store.collection('meta').doc('hiddenSeeds').get().then(function (d) {
+      const data = d.data() || {};
+      const list = Array.isArray(data.keys) ? data.keys : [];
+      save(KEY_HIDDEN, list);
+      return list;
+    }).catch(function () { return load(KEY_HIDDEN, []); });
+  }
+
   // Misafir tek eklemede kelimenin zaten onaylı olup olmadığını kontrol et.
   // Hem yeni sanitize ID hem eski fa::tr ID'ye bak (geriye uyumluluk).
   function existsApproved(id) {
@@ -202,6 +227,24 @@
     }));
   }
 
+  // Kullanıcı düzeltme önerisi: yeni kelime gibi görünmesin diye kind alanı taşır.
+  function submitSuggestion(item) {
+    ensure();
+    const suggested = clean((item && item.suggested) || {});
+    if (!suggested.fa || !suggested.tr) return Promise.reject(new Error('Farsça ve Türkçe gerekli'));
+    const original = clean((item && item.original) || {});
+    return store.collection('pending').add({
+      kind: 'fix',
+      targetId: String((item && item.targetId) || docId(original)),
+      targetSeed: !!(item && item.targetSeed),
+      seedKey: String((item && item.seedKey) || ''),
+      original: original,
+      suggested: suggested,
+      wordId: wordId(suggested),
+      createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+    });
+  }
+
   function pullPending() {
     ensure();
     if (!admin) return Promise.reject(new Error('Bu hesap yönetici değil'));
@@ -220,6 +263,46 @@
     })).then(function () {
       return store.collection('pending').doc(doc.id).delete();
     }).then(bumpRevision);
+  }
+
+  // Öneriyi uygula: hedef kaydı güncelle, öneri kaydını sil.
+  function applySuggestion(doc) {
+    ensure();
+    if (!admin) return Promise.reject(new Error('Bu hesap yönetici değil'));
+    const suggested = clean((doc && doc.suggested) || {});
+    const original = clean((doc && doc.original) || {});
+    if (!suggested.fa || !suggested.tr) return Promise.reject(new Error('Öneride Farsça ve Türkçe gerekli'));
+    const pendingRef = store.collection('pending').doc(doc.id);
+
+    if (doc.targetSeed) {
+      const oldKey = String(doc.seedKey || (original.fa + '|' + original.tr));
+      const keyChanged = original.fa !== suggested.fa || original.tr !== suggested.tr;
+      return upsertApproved([suggested]).then(function () {
+        return keyChanged ? hideSeed(oldKey) : null;
+      }).then(function () {
+        return pendingRef.delete();
+      }).then(bumpRevision);
+    }
+
+    const oldId = docId(String(doc.targetId || docId(original)));
+    const newId = docId(suggested);
+    const batch = store.batch();
+    if (oldId !== newId) batch.delete(store.collection('words').doc(oldId));
+    batch.set(store.collection('words').doc(newId), Object.assign({}, suggested, {
+      updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+    }));
+    batch.delete(pendingRef);
+    return batch.commit().then(bumpRevision);
+  }
+
+  function applySuggestionMany(items) {
+    ensure();
+    if (!admin) return Promise.reject(new Error('Bu hesap yönetici değil'));
+    const list = (items || []).filter(function (x) { return x && x.id; });
+    if (!list.length) return Promise.resolve(0);
+    return list.reduce(function (chain, item) {
+      return chain.then(function () { return applySuggestion(item); });
+    }, Promise.resolve()).then(function () { return list.length; });
   }
 
   function reject(id) {
@@ -366,8 +449,13 @@
     pull: pull,
     cached: cached,
     submit: submit,
+    submitSuggestion: submitSuggestion,
     pullPending: pullPending,
     approve: approve,
+    applySuggestion: applySuggestion,
+    applySuggestionMany: applySuggestionMany,
+    hideSeed: hideSeed,
+    pullHiddenSeeds: pullHiddenSeeds,
     reject: reject,
     approveMany: approveMany,
     rejectMany: rejectMany,

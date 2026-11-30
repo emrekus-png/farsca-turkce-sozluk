@@ -380,6 +380,10 @@ main { flex: 1; padding: 0 16px 16px; }
 }
 .cloud-item .cw-tr { font-weight: 600; font-size: .9rem; }
 .cloud-item .cw-pron { font-size: .74rem; color: var(--muted); font-style: italic; }
+.cloud-item .cw-suggest-head { font-size: .72rem; font-weight: 700; color: var(--accent); }
+.cloud-item .cw-suggest-line { display: flex; align-items: baseline; gap: 4px; flex-wrap: wrap; }
+.cloud-item .cw-tag { font-size: .72rem; font-weight: 700; color: var(--muted); white-space: nowrap; }
+.cloud-item .cw-diff { font-size: .76rem; color: var(--accent); background: var(--accent-soft); border-radius: 8px; padding: 4px 7px; }
 .cloud-item .cw-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
 .cloud-btn {
   min-height: 34px; padding: 6px 12px; font-size: .78rem; font-weight: 700;

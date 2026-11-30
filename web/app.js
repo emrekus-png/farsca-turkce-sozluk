@@ -11,6 +11,7 @@
     cloud: 'fatr.cloud.v1',
     submitted: 'fatr.submitted.v1',
     outbox: 'fatr.outbox.v1',
+    suggested: 'fatr.suggested.v1',
   };
 
   /* ============ YÖNETİCİ PIN'İ — KENDİ PIN'İNİ BURAYA YAZ ============ */
@@ -56,12 +57,15 @@
   let approvedCloud = load(KEYS.cloud, []);
   let submittedIds = load(KEYS.submitted, []);
   let outbox = load(KEYS.outbox, []);
+  let suggestedIds = load(KEYS.suggested, []);
   let hiddenSeeds = load('fatr.hiddenSeeds.v1', []);
   let cloudAuthed = false;
   let cloudTab = 'queue';
   let editingCloudId = null;
   let editingLocal = null;
+  let editingSuggestion = null;
   let pendingCloud = [];
+  let pendingSuggestions = [];
   let cloudVisibleWords = [];
   let cloudShowAll = false;
   let cloudDupMode = false;
@@ -497,6 +501,16 @@
     return add([w, w, w, w, w, w]);
   }
 
+  // Farsça olumlu emir kökü ب/بی ile başlar. Bileşik fiillerde de bu kök korunur.
+  function imperativeFa(form) {
+    const s = String(form || '');
+    return s && !/^\u0628/.test(s) ? '\u0628' + s : s;
+  }
+  function imperativePron(form) {
+    const s = String(form || '');
+    return s && !/^(be|bi|ba|bâ)/i.test(s) ? 'be' + s : s;
+  }
+
   function conjugateFull(entry) {
     const faKey = canonicalFa(entry.fa);
     if (COP_KEYS.has(faKey)) {
@@ -547,12 +561,8 @@
 
     const impPrevFa = compound ? pfx : '';
     const impPrevPron = compound ? pfxPron : '';
-    const impPosFa = compound
-      ? [(s.cImp || s.imp), (s.cImpPl || s.impPl)].map((x) => impPrevFa + x)
-      : [s.imp, s.impPl];
-    const impPosPron = compound
-      ? [(s.pCImp || s.pImp), (s.pCImpPl || s.pImpPl)].map((x) => impPrevPron + x)
-      : [s.pImp, s.pImpPl];
+    const impPosFa = [imperativeFa(s.imp), imperativeFa(s.impPl)].map((x) => impPrevFa + x);
+    const impPosPron = [imperativePron(s.pImp), imperativePron(s.pImpPl)].map((x) => impPrevPron + x);
     const impTrPos = [tr.forms.imp, tr.forms.impPl].map((x) => pfxTr + x);
 
     const trPres = trPersons(tr.forms.pres, 'pres', pfxTr);
@@ -721,6 +731,7 @@
     star: '<svg viewBox="0 0 24 24"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9L12 3Z"/></svg>',
     copy: '<svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>',
     edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5Z"/></svg>',
+    suggest: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-8 8H7l-4 2 1.2-4.2A8 8 0 1 1 21 12Z"/><path d="M12 8v5"/><path d="M12 16.5h.01"/></svg>',
   };
 
   function el(tag, cls, text) {
@@ -779,6 +790,7 @@
     if (entry.cat) meta.appendChild(el('span', 'tag', entry.cat));
     if (entry.custom) meta.appendChild(el('span', 'tag', 'senin eklediğin'));
     if (submittedIds.includes(entry.id)) meta.appendChild(el('span', 'cloud-wait', 'Onay bekliyor'));
+    if (suggestedIds.includes(entry.id)) meta.appendChild(el('span', 'cloud-wait', 'Önerin bekliyor'));
     if (meta.children.length) main.appendChild(meta);
 
     if (settings.examples && (entry.exFa || entry.exTr)) {
@@ -838,7 +850,19 @@
       copyText(entry.fa + ' — ' + entry.tr);
     });
 
-    actions.append(favBtn, copyBtn);
+    const sent = suggestedIds.includes(entry.id);
+    const suggestBtn = el('button', 'mini-btn' + (sent ? ' active' : ''));
+    suggestBtn.type = 'button';
+    suggestBtn.title = sent ? 'Önerin gönderildi' : 'Düzeltme öner';
+    suggestBtn.setAttribute('aria-label', suggestBtn.title);
+    suggestBtn.innerHTML = ICONS.suggest;
+    suggestBtn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      if (sent) { toast('Bu kelime için önerin zaten gönderildi'); return; }
+      openSuggestion(entry);
+    });
+
+    actions.append(favBtn, copyBtn, suggestBtn);
     head.append(main, actions);
     wrap.appendChild(head);
     return wrap;
@@ -1257,10 +1281,17 @@
     toast(items.length + ' kelime eklendi');
   }
 
+  const ADD_INTRO_HTML = '- Eklemek istediğiniz kelimeyi ve telaffuzunu belirtilen yerlere giriniz. (Farsça ve Türkçe)<br>- Dilerseniz eklediğiniz kelimeyle Farsça ve Türkçe örnek cümle de girebilirsiniz.';
+  const SUGGEST_INTRO_HTML = 'Yanlış olduğunu düşündüğün alanları düzelt ve gönder. Değişiklik yönetici onayına kadar sözlükte görünmez.';
+  const SUGGEST_FIELDS = ['fa', 'tr', 'pron', 'pos', 'exFa', 'exTr'];
+
   function resetAddSheet() {
     editingLocal = null;
+    editingSuggestion = null;
     $('#addSheet .sheet-head h2').textContent = 'Kelime ekle';
     $('#btnAddOne').textContent = 'Kelimeyi kaydet';
+    const intro = $('#addSheetIntro');
+    if (intro) intro.innerHTML = ADD_INTRO_HTML;
     ['#newFa', '#newTr', '#newPron', '#newPos', '#newExFa', '#newExTr'].forEach((s) => { $(s).value = ''; });
     $('#addOneMsg').textContent = '';
   }
@@ -1286,7 +1317,83 @@
     setTimeout(() => $('#newFa').focus(), 60);
   }
 
+  function saveSuggested() { save(KEYS.suggested, suggestedIds.slice(0, 5000)); }
+
+  function openSuggestion(entry) {
+    const id = entry.id || (normFa(entry.fa) + '::' + normTr(entry.tr));
+    if (suggestedIds.includes(id)) { toast('Bu kelime için önerin zaten gönderildi'); return; }
+    editingSuggestion = {
+      id: id,
+      targetId: entry.docId || entry.id || id,
+      targetSeed: !!entry.seed,
+      seedKey: entry._seedKey || seedKey(entry),
+      original: {
+        fa: entry.fa || '', tr: entry.tr || '', pron: entry.pron || '', pos: entry.pos || '',
+        cat: entry.cat || '', exFa: entry.exFa || '', exTr: entry.exTr || ''
+      }
+    };
+    $('#addSheet .sheet-head h2').textContent = 'Düzeltme öner';
+    $('#btnAddOne').textContent = 'Öneriyi gönder';
+    const intro = $('#addSheetIntro');
+    if (intro) intro.innerHTML = SUGGEST_INTRO_HTML;
+    $('#newFa').value = entry.fa || '';
+    $('#newTr').value = entry.tr || '';
+    $('#newPron').value = entry.pron || '';
+    $('#newPos').value = entry.pos || '';
+    $('#newExFa').value = entry.exFa || '';
+    $('#newExTr').value = entry.exTr || '';
+    $('#addOneMsg').textContent = '';
+    openSheet('addSheet');
+    setTimeout(() => $('#newFa').focus(), 60);
+  }
+
+  function submitSuggestion() {
+    if (!editingSuggestion) return;
+    const fa = $('#newFa').value.trim();
+    const tr = $('#newTr').value.trim();
+    if (!fa || !tr) { $('#addOneMsg').textContent = 'Farsça ve Türkçe alanları zorunlu.'; return; }
+    const suggested = {
+      fa: fa, tr: tr,
+      pron: normalizePron(fa, $('#newPron').value.trim()),
+      pos: $('#newPos').value.trim(),
+      cat: editingSuggestion.original.cat || '',
+      exFa: $('#newExFa').value.trim(),
+      exTr: $('#newExTr').value.trim(),
+    };
+    const changed = SUGGEST_FIELDS.some(function (k) {
+      return String(suggested[k] || '') !== String(editingSuggestion.original[k] || '');
+    });
+    if (!changed) {
+      $('#addOneMsg').textContent = 'En az bir alanı değiştirmelisin.';
+      return;
+    }
+    if (suggestedIds.includes(editingSuggestion.id)) {
+      $('#addOneMsg').textContent = 'Bu kelime için önerin zaten gönderildi.';
+      return;
+    }
+    outbox.push({
+      id: 'fix::' + editingSuggestion.id,
+      kind: 'fix',
+      targetId: editingSuggestion.targetId,
+      targetSeed: editingSuggestion.targetSeed,
+      seedKey: editingSuggestion.seedKey,
+      original: editingSuggestion.original,
+      suggested: suggested,
+    });
+    saveOutbox();
+    if (!suggestedIds.includes(editingSuggestion.id)) suggestedIds.push(editingSuggestion.id);
+    saveSuggested();
+    const msg = 'Önerin gönderildi. Yönetici inceleyene kadar sözlük değişmez.';
+    resetAddSheet();
+    closeSheet('addSheet');
+    $('#addOneMsg').textContent = msg;
+    toast('Düzeltme önerin gönderildi');
+    renderResults();
+    syncCloud();
+  }
+
   function addOne() {
+    if (editingSuggestion) { submitSuggestion(); return; }
     const fa = $('#newFa').value.trim();
     const tr = $('#newTr').value.trim();
     if (!fa || !tr) {
@@ -1321,6 +1428,9 @@
         if (wasSeed && oldSeedKey && oldSeedKey !== newKey) {
           hiddenSeeds = Array.from(new Set(hiddenSeeds.concat([oldSeedKey])));
           saveHiddenSeeds();
+          try {
+            if (window.AppCloud && AppCloud.hideSeed) AppCloud.hideSeed(oldSeedKey).catch(function () {});
+          } catch (e) {}
         }
         upsert([entry], true);
         clearForm();
@@ -1553,7 +1663,10 @@
     if (!window.AppCloud || !AppCloud.isReady()) return;
     const writes = outbox.slice().map(function (item) {
       try {
-        return AppCloud.submit(item).then(function () {
+        const send = (item.kind === 'fix' && AppCloud.submitSuggestion)
+          ? AppCloud.submitSuggestion(item)
+          : AppCloud.submit(item);
+        return send.then(function () {
           outbox = outbox.filter(function (x) { return x.id !== item.id; });
           saveOutbox();
         }).catch(function () {});
@@ -1562,12 +1675,18 @@
     Promise.all(writes).then(function () {
       try { return AppCloud.pull(!!force); } catch (e) { return Promise.resolve(null); }
     }).then(function (list) {
-      if (!Array.isArray(list)) return;
+      if (!Array.isArray(list)) return null;
       approvedCloud = list;
       save(KEYS.cloud, list);
       const approvedIds = new Set(list.map(function (x) { return x.wordId || x.id; }));
       submittedIds = submittedIds.filter(function (id) { return !approvedIds.has(id); });
       saveSubmitted();
+      try { return AppCloud.pullHiddenSeeds ? AppCloud.pullHiddenSeeds() : null; } catch (e) { return null; }
+    }).then(function (hidden) {
+      if (Array.isArray(hidden) && hidden.length) {
+        hiddenSeeds = Array.from(new Set(hiddenSeeds.concat(hidden)));
+        saveHiddenSeeds();
+      }
       refreshPool();
       renderResults();
       renderFavorites();
@@ -1627,6 +1746,7 @@
   function renderCloudAdmin() {
     if (!cloudAuthed) return;
     if (cloudTab === 'queue') renderCloudQueue();
+    else if (cloudTab === 'suggestions') renderCloudSuggestions();
     else renderCloudWords();
   }
 
@@ -1646,6 +1766,8 @@
     saveCustom();
     submittedIds = submittedIds.filter((id) => !ids.has(id));
     saveSubmitted();
+    suggestedIds = suggestedIds.filter((id) => !ids.has(id));
+    saveSuggested();
     outbox = outbox.filter((x) => !ids.has(x.id));
     saveOutbox();
     favorites = favorites.filter((id) => !ids.has(id));
@@ -1671,6 +1793,7 @@
     const box = $('#cloudList');
     box.innerHTML = '';
     $('#cloudBulkBar').hidden = false;
+    $('#cloudSuggestionBar').hidden = true;
     $('#cloudSearchBar').hidden = true;
     $('#cloudDupBar').hidden = true;
     $('#btnCloudApproveAll').disabled = true;
@@ -1682,16 +1805,21 @@
     $('#cloudStatus').textContent = 'Bekleyen kelimeler yükleniyor…';
     try {
       AppCloud.pullPending().then(function (list) {
-        pendingCloud = list;
-        $('#btnCloudApproveAll').disabled = !list.length;
-        $('#btnCloudRejectAll').disabled = !list.length;
-        $('#cloudStatus').textContent = AppCloud.currentUser() + ' · ' + list.length + ' bekleyen kelime';
-        if (!list.length) {
-          box.appendChild(el('div', 'cloud-empty', 'Onay bekleyen kelime yok.'));
+        const words = list.filter(function (w) { return w.kind !== 'fix'; });
+        const fixCount = list.length - words.length;
+        pendingCloud = words;
+        $('#btnCloudApproveAll').disabled = !words.length;
+        $('#btnCloudRejectAll').disabled = !words.length;
+        $('#cloudStatus').textContent = AppCloud.currentUser() + ' · ' + words.length + ' bekleyen kelime'
+          + (fixCount ? ' · ' + fixCount + ' düzeltme önerisi (Öneriler sekmesinde)' : '');
+        if (!words.length) {
+          box.appendChild(el('div', 'cloud-empty', fixCount
+            ? 'Yeni kelime yok. Düzeltme önerileri için "Öneriler" sekmesine bak.'
+            : 'Onay bekleyen kelime yok.'));
           return;
         }
         const frag = document.createDocumentFragment();
-        list.forEach(function (w) {
+        words.forEach(function (w) {
           const row = cloudItem(w);
           const ok = el('button', 'cloud-btn primary', 'Onayla');
           ok.type = 'button';
@@ -1728,10 +1856,111 @@
     }
   }
 
+  function suggestionChanges(w) {
+    const o = (w && w.original) || {};
+    const s = (w && w.suggested) || {};
+    const labels = [
+      ['fa', 'Farsça'], ['tr', 'Türkçe'], ['pron', 'Telaffuz'],
+      ['pos', 'Tür'], ['exFa', 'Örnek (FA)'], ['exTr', 'Örnek (TR)']
+    ];
+    return labels.filter(function (x) {
+      return String(o[x[0]] || '') !== String(s[x[0]] || '');
+    }).map(function (x) {
+      return { label: x[1], from: String(o[x[0]] || ''), to: String(s[x[0]] || '') };
+    });
+  }
+
+  function renderCloudSuggestions() {
+    const box = $('#cloudList');
+    box.innerHTML = '';
+    $('#cloudBulkBar').hidden = true;
+    $('#cloudSuggestionBar').hidden = false;
+    $('#cloudSearchBar').hidden = true;
+    $('#cloudDupBar').hidden = true;
+    $('#btnCloudDeleteFound').disabled = true;
+    cloudDupMode = false;
+    cloudPronAuditMode = false;
+    cloudVisibleWords = [];
+    $('#btnSuggestionApplyAll').disabled = true;
+    $('#btnSuggestionRejectAll').disabled = true;
+    $('#cloudStatus').textContent = 'Düzeltme önerileri yükleniyor…';
+    try {
+      AppCloud.pullPending().then(function (list) {
+        const fixes = list.filter(function (w) { return w.kind === 'fix'; });
+        pendingSuggestions = fixes;
+        $('#btnSuggestionApplyAll').disabled = !fixes.length;
+        $('#btnSuggestionRejectAll').disabled = !fixes.length;
+        $('#cloudStatus').textContent = AppCloud.currentUser() + ' · ' + fixes.length + ' düzeltme önerisi';
+        if (!fixes.length) {
+          box.appendChild(el('div', 'cloud-empty', 'Düzeltme önerisi yok.'));
+          return;
+        }
+        const frag = document.createDocumentFragment();
+        fixes.forEach(function (w) {
+          const item = el('div', 'cloud-item');
+          const head = el('div', 'cw-suggest-head', w.targetSeed ? 'Gömülü kelime önerisi' : 'Bulut kelimesi önerisi');
+          item.appendChild(head);
+
+          const oldLine = el('div', 'cw-suggest-line');
+          const oldFa = el('span', 'cw-fa', (w.original && w.original.fa) || '');
+          oldFa.setAttribute('dir', 'rtl');
+          oldLine.append(el('span', 'cw-tag', 'Eski: '), oldFa, el('span', 'cw-tr', ' — ' + ((w.original && w.original.tr) || '')));
+          item.appendChild(oldLine);
+
+          const newLine = el('div', 'cw-suggest-line');
+          const newFa = el('span', 'cw-fa', (w.suggested && w.suggested.fa) || '');
+          newFa.setAttribute('dir', 'rtl');
+          newLine.append(el('span', 'cw-tag', 'Öneri: '), newFa, el('span', 'cw-tr', ' — ' + ((w.suggested && w.suggested.tr) || '')));
+          item.appendChild(newLine);
+
+          suggestionChanges(w).forEach(function (c) {
+            item.appendChild(el('div', 'cw-diff', c.label + ': ' + (c.from || '—') + ' → ' + (c.to || '—')));
+          });
+          if (w.pron) item.appendChild(el('div', 'cw-pron', w.pron));
+
+          const actions = el('div', 'cw-actions');
+          const apply = el('button', 'cloud-btn primary', 'Uygula');
+          apply.type = 'button';
+          apply.addEventListener('click', function () {
+            apply.disabled = true;
+            try {
+              AppCloud.applySuggestion(w).then(function () {
+                toast('Öneri uygulandı');
+                syncCloud(true);
+                renderCloudSuggestions();
+              }).catch(function (e) { apply.disabled = false; alert(e.message || 'Uygulama hatası'); });
+            } catch (e) { apply.disabled = false; alert(e.message || 'Uygulama hatası'); }
+          });
+          const no = el('button', 'cloud-btn danger', 'Reddet');
+          no.type = 'button';
+          no.addEventListener('click', function () {
+            if (!confirm('Bu düzeltme önerisi reddedilecek. Emin misin?')) return;
+            no.disabled = true;
+            try {
+              AppCloud.reject(w.id).then(function () {
+                toast('Öneri reddedildi');
+                renderCloudSuggestions();
+              }).catch(function (e) { no.disabled = false; alert(e.message || 'Silme hatası'); });
+            } catch (e) { no.disabled = false; alert(e.message || 'Silme hatası'); }
+          });
+          actions.append(apply, no);
+          item.appendChild(actions);
+          frag.appendChild(item);
+        });
+        box.appendChild(frag);
+      }).catch(function (e) {
+        $('#cloudStatus').textContent = e.message || 'Yükleme hatası';
+      });
+    } catch (e) {
+      $('#cloudStatus').textContent = e.message || 'Bağlantı hatası';
+    }
+  }
+
   function renderCloudWords() {
     const box = $('#cloudList');
     box.innerHTML = '';
     $('#cloudBulkBar').hidden = true;
+    $('#cloudSuggestionBar').hidden = true;
     $('#cloudSearchBar').hidden = cloudDupMode;
     $('#cloudDupBar').hidden = false;
     // Kuyruk düğmeleri bu sekmede hiçbir zaman aktif kalmasın.
@@ -2059,6 +2288,55 @@
     }
   }
 
+  function bulkApplySuggestions() {
+    if (!pendingSuggestions.length) return;
+    const n = pendingSuggestions.length;
+    if (!confirm(n + ' düzeltme önerisi uygulanacak. Emin misin?')) return;
+    $('#cloudStatus').textContent = n + ' öneri uygulanıyor…';
+    $('#btnSuggestionApplyAll').disabled = true;
+    $('#btnSuggestionRejectAll').disabled = true;
+    try {
+      AppCloud.applySuggestionMany(pendingSuggestions).then(function () {
+        toast(n + ' öneri uygulandı');
+        pendingSuggestions = [];
+        syncCloud(true);
+        renderCloudSuggestions();
+      }).catch(function (e) {
+        $('#cloudStatus').textContent = e.message || 'Uygulama hatası';
+        $('#btnSuggestionApplyAll').disabled = false;
+        $('#btnSuggestionRejectAll').disabled = false;
+      });
+    } catch (e) {
+      $('#cloudStatus').textContent = e.message || 'Bağlantı hatası';
+      $('#btnSuggestionApplyAll').disabled = false;
+      $('#btnSuggestionRejectAll').disabled = false;
+    }
+  }
+
+  function bulkRejectSuggestions() {
+    if (!pendingSuggestions.length) return;
+    const n = pendingSuggestions.length;
+    if (!confirm(n + ' düzeltme önerisi reddedilecek. Emin misin?')) return;
+    $('#cloudStatus').textContent = n + ' öneri reddediliyor…';
+    $('#btnSuggestionApplyAll').disabled = true;
+    $('#btnSuggestionRejectAll').disabled = true;
+    try {
+      AppCloud.rejectMany(pendingSuggestions.map(function (w) { return w.id; })).then(function () {
+        toast(n + ' öneri reddedildi');
+        pendingSuggestions = [];
+        renderCloudSuggestions();
+      }).catch(function (e) {
+        $('#cloudStatus').textContent = e.message || 'Red hatası';
+        $('#btnSuggestionApplyAll').disabled = false;
+        $('#btnSuggestionRejectAll').disabled = false;
+      });
+    } catch (e) {
+      $('#cloudStatus').textContent = e.message || 'Bağlantı hatası';
+      $('#btnSuggestionApplyAll').disabled = false;
+      $('#btnSuggestionRejectAll').disabled = false;
+    }
+  }
+
   function openCloudEdit(w) {
     editingCloudId = w.id;
     $('#cloudEditFa').value = w.fa || '';
@@ -2305,6 +2583,8 @@
     $('#btnCloudLogout').addEventListener('click', cloudLogout);
     $('#btnCloudApproveAll').addEventListener('click', bulkApprovePending);
     $('#btnCloudRejectAll').addEventListener('click', bulkRejectPending);
+    $('#btnSuggestionApplyAll').addEventListener('click', bulkApplySuggestions);
+    $('#btnSuggestionRejectAll').addEventListener('click', bulkRejectSuggestions);
     $('#btnCloudDeleteFound').addEventListener('click', openCloudDeleteConfirm);
     $('#btnCloudDeleteConfirm').addEventListener('click', confirmCloudDelete);
     $('#cloudDeleteConfirm').addEventListener('keydown', function (e) { if (e.key === 'Enter') confirmCloudDelete(); });
