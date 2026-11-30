@@ -692,7 +692,8 @@
 
   /* ============================== Arama ============================== */
 
-  function scoreEntry(e, q, dir) {
+  // Güçlü eşleşme: tam, baştan, kelime başı, içinde geçme, okunuş, çok kelimeli isabet.
+  function scoreStrong(e, q, dir) {
     const targets = dir === 'fa-tr' ? [e.nfa] : dir === 'tr-fa' ? [e.ntr] : [e.nfa, e.ntr];
     let best = 0;
     for (const t of targets) {
@@ -710,13 +711,6 @@
       if (hits === words.length) best = Math.max(best, 58);
       else if (hits > 0) best = Math.max(best, 28 + hits * 9);
     }
-    if (!best && q.length >= 3) {
-      for (const t of targets) {
-        if (!t) continue;
-        const d = lev(q, t.slice(0, Math.max(q.length, t.length)));
-        if (d <= Math.max(1, Math.floor(q.length / 3))) best = Math.max(best, 30 - d * 6);
-      }
-    }
     // Sırası bozuk eski içe aktarımlarda Farsça kelime "tr" veya "pron" alanına
     // düşmüş olabilir; yine de bulunabilsin.
     if (!best && q.length >= 2) {
@@ -726,17 +720,108 @@
     return best;
   }
 
+  // Zayıf eşleşme: yalnızca tek harf hatası, ilk iki harf aynı ve uzunluk yakın.
+  // Güçlü sonuç varken hiç kullanılmaz; "açacak" araması "alacak/bacanak" getirmez.
+  function scoreFuzzy(e, q, dir) {
+    if (q.length < 4) return 0;
+    const targets = dir === 'fa-tr' ? [e.nfa] : dir === 'tr-fa' ? [e.ntr] : [e.nfa, e.ntr];
+    let best = 0;
+    for (const t of targets) {
+      if (!t) continue;
+      for (const w of t.split(' ')) {
+        if (w.length < 3) continue;
+        if (w[0] !== q[0] || w[1] !== q[1]) continue;
+        const gap = Math.abs(w.length - q.length);
+        if (gap > 2) continue;
+        if (lev(q, w) === 1) best = Math.max(best, 24 - gap * 3);
+      }
+    }
+    return best;
+  }
+
+  const TR_IRREG_INF = { di: 'de', yi: 'ye' };
+  const TR_VOWELS = ['a', 'e', 'i', 'u'];
+
+  function trTail(stem) {
+    return trHarmony(stem, 'mak', 'mek', 'mak', 'mek');
+  }
+
+  function trStemVariants(stem) {
+    const out = new Set([stem]);
+    // "d" ile biten gövde aslında "t" olabilir: edecek -> etmek, gidecek -> gitmek.
+    if (/d$/.test(stem)) out.add(stem.slice(0, -1) + 't');
+    // Ünsüzle biten gövdeye sesli harf eklenmiş olabilir: ar(ıyor) -> ara(mak).
+    if (!/[aeiou]$/.test(stem)) TR_VOWELS.forEach((v) => out.add(stem + v));
+    if (TR_IRREG_INF[stem]) out.add(TR_IRREG_INF[stem]);
+    return Array.from(out);
+  }
+
+  // "açacak", "açıyor", "açtı" gibi çekimli Türkçe fiilden mastar adayları üretir.
+  // Adaylar sözlükteki karşılıklarla birebir eşleşirse fiil kartı bulunur.
+  function trInfinitiveCandidates(raw) {
+    const s = String(raw || '').trim();
+    const out = new Set();
+    if (s.length < 4) return out;
+    const add = (stem) => {
+      if (!stem || stem.length < 2) return;
+      trStemVariants(stem).forEach((x) => out.add(x + trTail(x)));
+    };
+    // Gelecek: açacak, alacak, arayacak, edecek, gidecek.
+    let m = s.match(/^(.*?)(acak|ecek)$/);
+    if (m && m[1].length >= 2) {
+      let stem = m[1];
+      if (/[aeiou]y$/.test(stem)) stem = stem.slice(0, -1);
+      add(stem);
+    }
+    // Gelecek 1. tekil: açacağım, edeceğim.
+    m = s.match(/^(.*?)(acagim|ecegim)$/);
+    if (m && m[1].length >= 2) {
+      let stem = m[1];
+      if (/[aeiou]y$/.test(stem)) stem = stem.slice(0, -1);
+      add(stem);
+    }
+    // Şimdiki zaman: açıyor, arıyor, okuyor, geliyor (+ kişi ekleri).
+    m = s.match(/^(.*?)(iyor|uyor)(um|sun|uz|lar|sunuz)?$/);
+    if (m && m[1].length >= 2) add(m[1]);
+    // Geçmiş: açtı, aldı, geldi, okudu (+ kişi ekleri).
+    m = s.match(/^(.*?)(di|ti|du|tu)(m|n|k|niz|nuz|ler|lar)?$/);
+    if (m && m[1].length >= 2) add(m[1]);
+    // Geniş zaman yalnızca kişi eki varsa: gelirim, yaparım, okurum.
+    m = s.match(/^(.*?)(ir|ur|ar|er)(im|sin|iz|siniz|ler)$/);
+    if (m && m[1].length >= 2) add(m[1]);
+    return out;
+  }
+
+  function trInfMatches(e, candidates) {
+    if (!candidates || !candidates.size || !e.tr) return false;
+    const parts = String(e.tr).split(/[;,/()]/).map(normTr).filter(Boolean);
+    return parts.some((p) => candidates.has(p));
+  }
+
   function search(raw) {
     const q = normFa(raw).trim();
-    if (!q) return featured;
+    if (!q) return { list: featured, similar: [] };
     const dir = settings.dir === 'auto' ? detectDir(raw) : settings.dir;
     const nq = dir === 'tr-fa' ? normTr(raw).trim() : q;
-    return pool
-      .map((e) => ({ e, s: scoreEntry(e, nq, dir) }))
+    const infs = dir === 'tr-fa' ? trInfinitiveCandidates(nq) : null;
+    const scored = pool
+      .map((e) => {
+        let s = scoreStrong(e, nq, dir);
+        if (s < 69 && infs && infs.size && trInfMatches(e, infs)) s = 69;
+        return { e, s };
+      })
       .filter((x) => x.s > 0)
       .sort((a, b) => b.s - a.s || a.e.fa.localeCompare(b.e.fa, 'tr'))
       .slice(0, 60)
       .map((x) => x.e);
+    if (scored.length) return { list: scored, similar: [] };
+    const similar = pool
+      .map((e) => ({ e, s: scoreFuzzy(e, nq, dir) }))
+      .filter((x) => x.s > 0)
+      .sort((a, b) => b.s - a.s || a.e.fa.localeCompare(b.e.fa, 'tr'))
+      .slice(0, 5)
+      .map((x) => x.e);
+    return { list: [], similar };
   }
 
   /* ============================== Arayüz yardımcıları ============================== */
@@ -887,8 +972,10 @@
     const q = $('#searchInput').value;
     const box = $('#results');
     box.innerHTML = '';
-    const list = search(q);
-    if (!list.length) {
+    const res = search(q);
+    const list = res.list || [];
+    const similar = res.similar || [];
+    if (!list.length && !similar.length) {
       const empty = el('div', 'empty');
       empty.appendChild(el('div', 'big', '؟'));
       empty.appendChild(el('div', '', 'Sonuç bulunamadı.'));
@@ -900,9 +987,15 @@
       return;
     }
     const frag = document.createDocumentFragment();
-    list.forEach((e) => frag.appendChild(card(e)));
+    if (list.length) {
+      list.forEach((e) => frag.appendChild(card(e)));
+      $('#resultInfo').textContent = list.length + (q.trim() ? ' sonuç' : ' rastgele kelime');
+    } else {
+      frag.appendChild(el('div', 'similar-head', 'Benzer kelimeler'));
+      similar.forEach((e) => frag.appendChild(card(e)));
+      $('#resultInfo').textContent = similar.length + ' benzer kelime';
+    }
     box.appendChild(frag);
-    $('#resultInfo').textContent = list.length + (q.trim() ? ' sonuç' : ' rastgele kelime');
   }
 
   function renderFavorites() {
