@@ -288,6 +288,20 @@
   const P_WANT = P.want || ['خواهم', 'خواهی', 'خواهد', 'خواهیم', 'خواهید', 'خواهند'];
   const P_WANT_LATIN = P.wantLatin || ['xâham', 'xâhi', 'xâhad', 'xâhim', 'xâhid', 'xâhand'];
 
+  // كوتاح آمدن: kullanıcıya özel Imâmî/Farsça yazım. Genel آمدن kuralını etkilemez.
+  const KOTAH_PRES = [
+    '\u0643\u0648\u062A\u0627\u062D \u0645\u0649 \u0622\u064A\u0645',
+    '\u0643\u0648\u062A\u0627\u062D \u0645\u0649 \u0622\u064A\u0649',
+    '\u0643\u0648\u062A\u0627\u062D \u0645\u0649 \u0622\u064A\u062F',
+    '\u0643\u0648\u062A\u0627\u062D \u0645\u0649 \u0622\u064A\u064A\u0645',
+    '\u0643\u0648\u062A\u0627\u062D \u0645\u0649 \u0622\u064A\u064A\u062F',
+    '\u0643\u0648\u062A\u0627\u062D \u0645\u0649 \u0622\u064A\u0646\u062F',
+  ];
+  const PRES_FA_EXACT = normalizeKeyMap({
+    'کوتاه آمدن': KOTAH_PRES,
+    'کوتاح آمدن': KOTAH_PRES,
+  }, normFa);
+
   const PERSONS = [
     { fa: 'من', tr: 'ben' },
     { fa: 'تو', tr: 'sen' },
@@ -550,7 +564,7 @@
     const nowLatEnds = ['am', 'i', 'ad', 'im', 'id', 'and'];
     const presFaPfx = noPresPos ? '' : POS_PARTICLE + ' ';
     const presLatPfx = noPresPos ? '' : posPron + ' ';
-    const presFa = nowEnds.map((x) => pfx + presFaPfx + nowBase + x);
+    const presFa = PRES_FA_EXACT[canonicalFa(entry.fa)] || nowEnds.map((x) => pfx + presFaPfx + nowBase + x);
     const presPron = nowLatEnds.map((x) => pfxPron + presLatPfx + pNowBase + x);
 
     const pastFa = faEnds.map((x) => pfx + s.past + x);
