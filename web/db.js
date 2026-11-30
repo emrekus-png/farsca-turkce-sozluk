@@ -316,6 +316,44 @@
     }, Promise.resolve()).then(bumpRevision).then(function () { return list.length; });
   }
 
+  function readAllCloud() {
+    return Promise.all([
+      store.collection('words').get(),
+      store.collection('pending').get(),
+    ]).then(function (snaps) {
+      return {
+        words: snaps[0].docs.map(fromDoc),
+        pending: snaps[1].docs.map(fromDoc),
+      };
+    });
+  }
+
+  // Silmeden önce yedek almak için tüm bulut verisini okur (yazmaz).
+  function exportAllCloud() {
+    ensure();
+    if (!admin) return Promise.reject(new Error('Bu hesap yönetici değil'));
+    return readAllCloud();
+  }
+
+  // Tüm bulut verisini (onaylı + bekleyen) parçalar hâlinde siler.
+  function clearAllCloud() {
+    ensure();
+    if (!admin) return Promise.reject(new Error('Bu hesap yönetici değil'));
+    return readAllCloud().then(function (data) {
+      const targets = data.words.map(function (w) { return { col: 'words', id: w.id }; })
+        .concat(data.pending.map(function (w) { return { col: 'pending', id: w.id }; }));
+      return chunk(targets, BATCH_SIZE).reduce(function (chain, part) {
+        return chain.then(function () {
+          const batch = store.batch();
+          part.forEach(function (t) { batch.delete(store.collection(t.col).doc(t.id)); });
+          return batch.commit();
+        });
+      }, Promise.resolve()).then(bumpRevision).then(function () {
+        return { words: data.words.length, pending: data.pending.length };
+      });
+    });
+  }
+
   window.AppCloud = {
     init: init,
     isReady: isReady,
@@ -337,5 +375,7 @@
     updateApproved: updateApproved,
     deleteApproved: deleteApproved,
     deleteApprovedMany: deleteApprovedMany,
+    exportAllCloud: exportAllCloud,
+    clearAllCloud: clearAllCloud,
   };
 })();

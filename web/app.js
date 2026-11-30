@@ -1440,6 +1440,8 @@
   function applyAdmin() {
     $('#adminTools').hidden = !isAdmin;
     if (!isAdmin) closeSheet('importSheet');
+    const wipe = $('#btnWipeCloud');
+    if (wipe) wipe.hidden = !(isAdmin && cloudAuthed && window.AppCloud && AppCloud.isAdmin());
   }
 
   function adminLogin() {
@@ -2170,6 +2172,42 @@
       if (!confirm('Favoriler, geçmiş, eklediğin kelimeler ve ayarlar silinecek. Emin misin?')) return;
       Object.values(KEYS).forEach((k) => { try { localStorage.removeItem(k); } catch (e) {} });
       location.reload();
+    });
+
+    // Bulutu da sil: sadece Firebase yöneticisi açıkken görünür.
+    $('#btnWipeCloud').addEventListener('click', function () {
+      if (!(isAdmin && cloudAuthed && window.AppCloud && AppCloud.isAdmin())) {
+        toast('Bulut yöneticisi olarak giriş yapmalısın');
+        return;
+      }
+      if (!confirm('DİKKAT: Buluttaki TÜM onaylı ve bekleyen kelimeler silinecek. Bu işlem tüm cihazları etkiler ve geri alınamaz. Yedek dosyası indirilecek. Devam ediyor musun?')) return;
+      if (prompt('Onaylamak için "TÜMÜNÜ SİL" yazın:') !== 'TÜMÜNÜ SİL') {
+        toast('İşlem iptal edildi');
+        return;
+      }
+      const btn = $('#btnWipeCloud');
+      const label = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'Bulut yedekleniyor…';
+      AppCloud.exportAllCloud().then(function (data) {
+        // Düz bir dizi olarak yedekle: "Toplu içe aktar" ile doğrudan geri yüklenebilir.
+        const backup = data.words.concat(data.pending).map(function (w) {
+          return { fa: w.fa, tr: w.tr, pron: w.pron, pos: w.pos, cat: w.cat, exFa: w.exFa, exTr: w.exTr };
+        });
+        download('bulut-tam-yedek-' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify(backup, null, 2));
+        btn.textContent = 'Bulut siliniyor…';
+        return AppCloud.clearAllCloud();
+      }).then(function (res) {
+        Object.values(KEYS).forEach(function (k) { try { localStorage.removeItem(k); } catch (e) {} });
+        try { localStorage.removeItem('fatr.hiddenSeeds.v1'); } catch (e) {}
+        try { localStorage.removeItem('fatr.rev.v1'); } catch (e) {}
+        toast('Bulut temizlendi: ' + res.words + ' onaylı, ' + res.pending + ' bekleyen kayıt silindi');
+        setTimeout(function () { location.reload(); }, 700);
+      }).catch(function (err) {
+        btn.disabled = false;
+        btn.textContent = label;
+        toast('Bulut silinemedi: ' + (err && err.message ? err.message : 'bilinmeyen hata'));
+      });
     });
 
     $('#btnCheckUpdate').addEventListener('click', function () { checkForUpdate(true); });
