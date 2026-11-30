@@ -541,7 +541,8 @@
     const posPron = 'mi';
 
     const faEnds = ['م', 'ی', '', 'یم', 'ید', 'ند'];
-    const nowBase = /[واا]$/.test(s.now) ? s.now + 'ی' : s.now;
+    // آمدن gibi آ ile biten köklerde şimdiki zaman kökü "آی" olur; ا/و ile birlikte آ'yı da yakala.
+    const nowBase = /[\u0622\u0648\u0627]$/.test(s.now) ? s.now + '\u06CC' : s.now;
     const pNowBase = String(s.p1 || '').replace(/am$/, '');
     const pPastBase = String(s.p1Past || '').replace(/am$/, '');
 
@@ -1519,6 +1520,7 @@
     root.dataset.font = settings.font;
     root.style.setProperty('--accent', settings.color);
     const rgb = hexToRgb(settings.color);
+    root.style.setProperty('--on-accent', onAccent(rgb));
     root.style.setProperty('--accent-soft', 'rgba(' + rgb + ',.14)');
     $('#appTitle').textContent = settings.appName || DEFAULT_SETTINGS.appName;
     $('#appSubtitle').textContent = settings.subtitle || '';
@@ -1534,6 +1536,14 @@
     const v = m.length === 3 ? m.split('').map((c) => c + c).join('') : m;
     const n = parseInt(v, 16);
     return [(n >> 16) & 255, (n >> 8) & 255, n & 255].join(',');
+  }
+
+  // Vurgu rengi açıksa koyu metin, koyuysa beyaz metin kullan (kontrast için).
+  function onAccent(rgb) {
+    const p = String(rgb || '').split(',').map(Number);
+    if (p.length !== 3 || p.some((n) => !isFinite(n))) return '#fff';
+    const lum = 0.299 * p[0] + 0.587 * p[1] + 0.114 * p[2];
+    return lum > 165 ? '#0b1c30' : '#fff';
   }
 
   function syncSettingsUI() {

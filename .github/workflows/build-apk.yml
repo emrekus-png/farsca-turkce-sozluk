@@ -64,6 +64,10 @@ jobs:
             cp -r resources/launcher/. android/
             echo "resources/launcher kopyalandı"
           fi
+          if [ -d resources/splash ]; then
+            cp -r resources/splash/. android/
+            echo "resources/splash kopyalandı"
+          fi
           if [ -f resources/signing/debug.keystore ]; then
             cp resources/signing/debug.keystore android/app/debug.keystore
             echo "Sabit debug keystore kopyalandı"
