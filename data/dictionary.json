@@ -1840,6 +1840,13 @@
         "cat":  "eğitim"
     },
     {
+        "fa":  "لباس",
+        "tr":  "elbise",
+        "pron":  "lebas",
+        "pos":  "isim",
+        "cat":  "giyim"
+    },
+    {
         "fa":  "مجله",
         "tr":  "dergi",
         "pron":  "majale",

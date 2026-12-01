@@ -668,8 +668,16 @@
     body.appendChild(list);
   }
 
-  function openConj(entry) {
-    conjState = { data: conjugateFull(entry), tense: 'past' };
+  function openConj(entry, tense) {
+    const data = conjugateFull(entry);
+    const want = String(tense || '');
+    let t = want;
+    if (!data || !data.tenses || !data.tenses[t] || !data.tenses[t].length) t = 'past';
+    if (!data || !data.tenses || !data.tenses[t] || !data.tenses[t].length) {
+      const first = TENSES.find(function (x) { return data && data.tenses && (data.tenses[x.key] || []).length; });
+      t = first ? first.key : 'past';
+    }
+    conjState = { data: data, tense: t };
     renderConj();
     openSheet('conjSheet');
   }
@@ -704,18 +712,31 @@
 
   let faWordIndex = new Map();
   let faFormIndex = new Map();
+  let virtualCompoundIndex = new Map();
+
+  const FA_SUFFIXES = ['شان', 'تان', 'مان', 'هایم', 'هایت', 'هایش', 'ها', 'ان', 'ات', 'م', 'ت', 'ش', 'ی'];
+  const FA_PRON_KEYS = new Set(['من', 'تو', 'او', 'ما', 'شما', 'آنها', 'خود', 'همدیگر', 'همه', 'هر کس', 'هر چیز', 'هیچ کس', 'هیچ چیز']);
 
   function normFaLookup(s) {
     return normFa(s).replace(/\s+/g, '');
   }
 
-  function addFaFormIndex(form, entry) {
+  function firstTr(s) {
+    return String(s || '').split(';')[0].replace(/\([^)]*\)/g, '').trim();
+  }
+
+  function stripRa(s) {
+    return String(s || '').replace(/^\s*را\s+/, '').replace(/\s+را\s*$/, '').trim();
+  }
+
+  function addFaFormIndex(form, entry, tense) {
     const raw = String(form || '').trim();
     if (!raw) return;
     const k = normFa(raw);
     const k2 = normFaLookup(raw);
-    if (k && !faWordIndex.has(k) && !faFormIndex.has(k)) faFormIndex.set(k, entry);
-    if (k2 && !faWordIndex.has(k2) && !faFormIndex.has(k2)) faFormIndex.set(k2, entry);
+    const val = { entry: entry, tense: tense || '', form: raw };
+    if (k && !faWordIndex.has(k) && !faFormIndex.has(k)) faFormIndex.set(k, val);
+    if (k2 && !faWordIndex.has(k2) && !faFormIndex.has(k2)) faFormIndex.set(k2, val);
   }
 
   function buildFaWordIndex() {
@@ -728,6 +749,7 @@
       if (k2 && !m.has(k2)) m.set(k2, e);
     });
     faWordIndex = m;
+    virtualCompoundIndex = new Map();
 
     const fm = new Map();
     faFormIndex = fm;
@@ -738,7 +760,7 @@
       const tenses = (data && data.tenses) || {};
       Object.keys(tenses).forEach(function (tk) {
         (tenses[tk] || []).forEach(function (row) {
-          if (row && row.fa) addFaFormIndex(row.fa, e);
+          if (row && row.fa) addFaFormIndex(row.fa, e, tk);
         });
       });
       // Common present variants: رویم/روم, شویم/شوم, می‌آیم already ok
@@ -750,20 +772,69 @@
       if (/[\u0648\u0627]$/.test(now)) { // و or ا ending: also index without inserted ی
         const ends = ['م','ی','د','یم','ید','ند'];
         const pfx2 = pfx + (NO_PRES_POS.has(canonicalFa(faSplit.last)) ? '' : POS_PARTICLE + ' ');
-        ends.forEach(function (end) { addFaFormIndex(pfx2 + now + end, e); });
+        ends.forEach(function (end) { addFaFormIndex(pfx2 + now + end, e, 'pres'); });
       }
     });
   }
 
-  function lookupFaWord(raw) {
+  function lookupFaCore(raw) {
     const k = normFa(raw);
     const k2 = normFaLookup(raw);
     if (!k && !k2) return null;
     const direct = faWordIndex.get(k) || faWordIndex.get(k2);
-    if (direct) return { entry: direct, inflected: false, form: raw };
+    if (direct) return { entry: direct, inflected: false, tense: '', form: raw };
     const form = faFormIndex.get(k) || faFormIndex.get(k2);
-    if (form) return { entry: form, inflected: true, form: raw };
+    if (form) return { entry: form.entry, inflected: true, tense: form.tense || '', form: raw };
     return null;
+  }
+
+  function lookupFaWord(raw) {
+    const direct = lookupFaCore(raw);
+    if (direct) return direct;
+    const text = String(raw || '').trim();
+    for (const suf of FA_SUFFIXES) {
+      if (!text.endsWith(suf)) continue;
+      const stem = text.slice(0, -suf.length).trim();
+      if (normFa(stem).length < 3) continue;
+      const hit = lookupFaCore(stem);
+      if (hit) return Object.assign({}, hit, { suffix: suf, base: stem, form: raw });
+    }
+    return null;
+  }
+
+  function makeCompoundHit(leftHit, rightHit, raw) {
+    if (!leftHit || !rightHit) return null;
+    const left = leftHit.entry;
+    const right = rightHit.entry;
+    if (!left || !right || isVerb(left) || !isVerb(right)) return null;
+    if (FA_PRON_KEYS.has(normFa(left.fa)) || /zamir/.test(normTr(left.pos || ''))) return null;
+    // Çok kelimeli mastarlar (شروع کردن gibi) zaten kendi başına bir birleşik fiildir;
+    // önüne gelen ismi yutmayız, böylece شروع میکنم tek düğme olarak kalır.
+    if (normFa(right.fa).indexOf(' ') >= 0) return null;
+    const lf = normFa(left.fa);
+    const rf = normFa(right.fa);
+    const lt = firstTr(left.tr);
+    const rt = firstTr(right.tr);
+    if (!lf || !rf || !lt || !rt) return null;
+    const fa = lf + ' ' + rf;
+    const tr = lt + ' ' + rt;
+    const id = 'cmp:' + normFaLookup(lf) + ':' + normFaLookup(rf);
+    let entry = virtualCompoundIndex.get(id);
+    if (!entry) {
+      entry = {
+        id: id,
+        fa: fa,
+        tr: tr,
+        pron: [String(left.pron || '').trim(), String(right.pron || '').trim()].filter(Boolean).join(' '),
+        pos: 'fiil',
+        cat: 'birleşik',
+        custom: false,
+        seed: false,
+        virtual: true,
+      };
+      virtualCompoundIndex.set(id, entry);
+    }
+    return { entry: entry, inflected: true, tense: rightHit.tense || '', form: raw, compound: true };
   }
 
   buildFaWordIndex();
@@ -1186,10 +1257,21 @@
     closeStoryPopover();
     const entry = hit.entry || hit;
     const inflected = !!hit.inflected;
+    const verb = isVerb(entry);
     const pop = el('div', 'story-pop');
     const top = el('div', 'story-pop-top');
-    const fa = el('span', 'story-pop-fa', entry.fa);
+    const fa = el(verb ? 'button' : 'span', 'story-pop-fa' + (verb ? ' story-pop-lemma' : ''), entry.fa);
     fa.setAttribute('dir', 'rtl');
+    if (verb) {
+      fa.type = 'button';
+      fa.title = 'Fiil çekimlerini aç';
+      fa.setAttribute('aria-label', 'Fiil çekimlerini aç: ' + entry.fa);
+      fa.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        closeStoryPopover();
+        openConj(entry, hit.tense || '');
+      });
+    }
     const fav = el('button', 'mini-btn story-pop-fav' + (favorites.includes(entry.id) ? ' active' : ''), favorites.includes(entry.id) ? '★' : '☆');
     fav.type = 'button';
     fav.title = favorites.includes(entry.id) ? 'Favoriden çıkar' : 'Favoriye ekle';
@@ -1203,7 +1285,9 @@
     });
     top.append(fa, fav);
     pop.appendChild(top);
-    if (inflected) pop.appendChild(el('div', 'story-pop-note', 'Çekimli form · mastar anlamı'));
+    if (hit.compound) pop.appendChild(el('div', 'story-pop-note', 'Birleşik fiil · mastar anlamı'));
+    else if (hit.suffix) pop.appendChild(el('div', 'story-pop-note', 'Ekli form · ' + hit.base + ' (-' + hit.suffix + ')'));
+    else if (inflected) pop.appendChild(el('div', 'story-pop-note', 'Çekimli form · mastar anlamı'));
     if (entry.pron) pop.appendChild(el('div', 'story-pop-pron', entry.pron));
     pop.appendChild(el('div', 'story-pop-tr', entry.tr));
     tokenEl.classList.add('active');
@@ -1215,15 +1299,60 @@
   function renderStoryFa(text) {
     const frag = document.createDocumentFragment();
     const src = String(text || '');
-    let last = 0;
-    let m;
+    const toks = [];
+    let match;
     FA_TOKEN_RE.lastIndex = 0;
-    while ((m = FA_TOKEN_RE.exec(src)) !== null) {
-      if (m.index > last) frag.appendChild(document.createTextNode(src.slice(last, m.index)));
-      const raw = m[0];
-      const hit = lookupFaWord(raw);
+    while ((match = FA_TOKEN_RE.exec(src)) !== null) {
+      toks.push({ raw: match[0], start: match.index, end: match.index + match[0].length });
+    }
+    let last = 0;
+    let i = 0;
+    while (i < toks.length) {
+      const start = toks[i].start;
+      let end = toks[i].end;
+      let consumed = 1;
+      let hit = null;
+      const max = Math.min(i + 3, toks.length);
+      // Önce çoklu doğrudan eşleşme, sonra türetilmiş birleşik fiil, en sonda tek kelime.
+      for (let j = max; j > i + 1; j--) {
+        const phrase = src.slice(toks[i].start, toks[j - 1].end);
+        const h = lookupFaWord(phrase);
+        if (h) {
+          hit = h;
+          end = toks[j - 1].end;
+          consumed = j - i;
+          break;
+        }
+      }
+      if (!hit) {
+        for (let j = max; j > i + 1; j--) {
+          const phrase = src.slice(toks[i].start, toks[j - 1].end);
+          for (let k = i + 1; k < j; k++) {
+            const leftRaw = stripRa(src.slice(toks[i].start, toks[k - 1].end));
+            const rightRaw = stripRa(src.slice(toks[k].start, toks[j - 1].end));
+            if (!leftRaw || !rightRaw) continue;
+            const compound = makeCompoundHit(lookupFaWord(leftRaw), lookupFaWord(rightRaw), phrase);
+            if (compound) {
+              hit = compound;
+              end = toks[j - 1].end;
+              consumed = j - i;
+              break;
+            }
+          }
+          if (hit) break;
+        }
+      }
+      if (!hit) {
+        const single = lookupFaWord(toks[i].raw);
+        if (single) hit = single;
+      }
+      if (start > last) frag.appendChild(document.createTextNode(src.slice(last, start)));
       if (hit) {
-        const btn = el('button', 'story-token' + (hit.inflected ? ' inflected' : ''), raw);
+        const cls = 'story-token'
+          + (hit.inflected ? ' inflected' : '')
+          + (hit.compound ? ' compound' : '')
+          + (hit.suffix ? ' suffixed' : '');
+        const btn = el('button', cls, src.slice(start, end));
         btn.type = 'button';
         btn.setAttribute('dir', 'rtl');
         btn.dataset.wordId = hit.entry.id;
@@ -1237,11 +1366,12 @@
         });
         frag.appendChild(btn);
       } else {
-        const span = el('span', 'story-token plain', raw);
+        const span = el('span', 'story-token plain', src.slice(start, end));
         span.setAttribute('dir', 'rtl');
         frag.appendChild(span);
       }
-      last = m.index + raw.length;
+      last = end;
+      i += consumed;
     }
     if (last < src.length) frag.appendChild(document.createTextNode(src.slice(last)));
     return frag;

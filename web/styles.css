@@ -461,11 +461,36 @@ main { flex: 1; padding: 0 16px 16px; }
 .story-pop-pron { color: var(--muted); font-size:.78rem; margin-bottom:2px; }
 .story-pop-tr { font-size:.9rem; font-weight:600; line-height:1.4; }
 .story-pop-fav { flex-shrink:0; }
+.story-pop-lemma {
+  border: 0;
+  border-bottom: 1px dashed var(--accent);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 0 2px 1px 0;
+  cursor: pointer;
+}
+.story-pop-lemma:hover,
+.story-pop-lemma:focus-visible {
+  color: var(--accent);
+  outline: none;
+}
 
 .story-token.inflected:not(.plain):hover,
 .story-token.inflected:not(.plain):focus-visible,
 .story-token.inflected.active {
   background: color-mix(in srgb, var(--accent-2, #b45309) 16%, transparent);
   color: var(--accent-2, #b45309);
+}
+.story-token.compound:not(.plain):hover,
+.story-token.compound:not(.plain):focus-visible,
+.story-token.compound.active {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  color: var(--accent);
+}
+.story-token.suffixed:not(.plain):hover,
+.story-token.suffixed:not(.plain):focus-visible,
+.story-token.suffixed.active {
+  background: color-mix(in srgb, var(--accent-2, #b45309) 12%, transparent);
 }
 .story-pop-note { color: var(--muted); font-size:.72rem; margin-bottom:4px; font-style: italic; }
