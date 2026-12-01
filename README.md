@@ -125,7 +125,7 @@ Yeni eklediğin bir kelimenin fiil sayılması için **Tür: fiil** yazman yeter
 
 ### Okuma pratiği hikâyeleri
 
-Uygulamada **Geçmiş** ile **Quiz** arasında `Okuma Pratiği` sekmesi vardır. Seviye sırası **Zor → Orta → Kolay** şeklindedir. Hikâyeler `data/stories.json` içindeki gömülü içerikten gelir; admin ayrıca uygulama içinden **Bulut yönetimi > Hikayeler** sekmesinden hikaye ekleyip düzenleyebilir/silebilir. Bu hikayeler Firestore `stories` koleksiyonuna kaydedilir ve cihazlara senkronize edilir; sadece admin yazabilir. Farsça metindeki kelimeler bulut ya da gömülü sözlükten aranır; ekli formlar (`مادرم`), ZWNJ’li birleşik fiiller (`شروع میکنم`) ve isim+fiil birleşimleri (`روزنامه خواندن`) tek düğme olarak gösterilir. Çekimli fiiller mastar kaydına bağlanır; popover’daki mastara tıklayınca ilgili zaman sekmesinde çekimler açılır. Favoriye ekleme popover’dan yapılır.
+Uygulamada **Geçmiş** ile **Quiz** arasında `Okuma Pratiği` sekmesi vardır. Seviye sırası **Zor → Orta → Kolay** şeklindedir. Hikâyeler `data/stories.json` içindeki gömülü içerikten gelir; admin ayrıca uygulama içinden **Bulut yönetimi > Hikayeler** sekmesinden hikaye ekleyip düzenleyebilir/silebilir. Bu hikayeler Firestore `stories` koleksiyonuna kaydedilir ve cihazlara senkronize edilir; sadece admin yazabilir. Farsça metindeki sözlükte bulunan kelimelere dokununca anlamı görünür; kelimeler bulut ya da gömülü sözlükten aranır ve ekli formlar (`مادرم`) kök kaydına bağlanır. Çekimli fiiller mastar kaydına bağlanır; popover’daki mastara tıklayınca ilgili zaman sekmesinde çekimler açılır. Favoriye ekleme popover’dan yapılır.
 
 Format:
 

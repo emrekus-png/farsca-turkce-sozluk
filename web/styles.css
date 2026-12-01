@@ -482,12 +482,6 @@ main { flex: 1; padding: 0 16px 16px; }
   background: color-mix(in srgb, var(--accent-2, #b45309) 16%, transparent);
   color: var(--accent-2, #b45309);
 }
-.story-token.compound:not(.plain):hover,
-.story-token.compound:not(.plain):focus-visible,
-.story-token.compound.active {
-  background: color-mix(in srgb, var(--accent) 22%, transparent);
-  color: var(--accent);
-}
 .story-token.suffixed:not(.plain):hover,
 .story-token.suffixed:not(.plain):focus-visible,
 .story-token.suffixed.active {

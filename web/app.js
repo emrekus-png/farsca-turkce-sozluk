@@ -712,21 +712,11 @@
 
   let faWordIndex = new Map();
   let faFormIndex = new Map();
-  let virtualCompoundIndex = new Map();
 
   const FA_SUFFIXES = ['شان', 'تان', 'مان', 'هایم', 'هایت', 'هایش', 'ها', 'ان', 'ات', 'م', 'ت', 'ش', 'ی'];
-  const FA_PRON_KEYS = new Set(['من', 'تو', 'او', 'ما', 'شما', 'آنها', 'خود', 'همدیگر', 'همه', 'هر کس', 'هر چیز', 'هیچ کس', 'هیچ چیز']);
 
   function normFaLookup(s) {
     return normFa(s).replace(/\s+/g, '');
-  }
-
-  function firstTr(s) {
-    return String(s || '').split(';')[0].replace(/\([^)]*\)/g, '').trim();
-  }
-
-  function stripRa(s) {
-    return String(s || '').replace(/^\s*را\s+/, '').replace(/\s+را\s*$/, '').trim();
   }
 
   function addFaFormIndex(form, entry, tense) {
@@ -749,7 +739,6 @@
       if (k2 && !m.has(k2)) m.set(k2, e);
     });
     faWordIndex = m;
-    virtualCompoundIndex = new Map();
 
     const fm = new Map();
     faFormIndex = fm;
@@ -800,41 +789,6 @@
       if (hit) return Object.assign({}, hit, { suffix: suf, base: stem, form: raw });
     }
     return null;
-  }
-
-  function makeCompoundHit(leftHit, rightHit, raw) {
-    if (!leftHit || !rightHit) return null;
-    const left = leftHit.entry;
-    const right = rightHit.entry;
-    if (!left || !right || isVerb(left) || !isVerb(right)) return null;
-    if (FA_PRON_KEYS.has(normFa(left.fa)) || /zamir/.test(normTr(left.pos || ''))) return null;
-    // Çok kelimeli mastarlar (شروع کردن gibi) zaten kendi başına bir birleşik fiildir;
-    // önüne gelen ismi yutmayız, böylece شروع میکنم tek düğme olarak kalır.
-    if (normFa(right.fa).indexOf(' ') >= 0) return null;
-    const lf = normFa(left.fa);
-    const rf = normFa(right.fa);
-    const lt = firstTr(left.tr);
-    const rt = firstTr(right.tr);
-    if (!lf || !rf || !lt || !rt) return null;
-    const fa = lf + ' ' + rf;
-    const tr = lt + ' ' + rt;
-    const id = 'cmp:' + normFaLookup(lf) + ':' + normFaLookup(rf);
-    let entry = virtualCompoundIndex.get(id);
-    if (!entry) {
-      entry = {
-        id: id,
-        fa: fa,
-        tr: tr,
-        pron: [String(left.pron || '').trim(), String(right.pron || '').trim()].filter(Boolean).join(' '),
-        pos: 'fiil',
-        cat: 'birleşik',
-        custom: false,
-        seed: false,
-        virtual: true,
-      };
-      virtualCompoundIndex.set(id, entry);
-    }
-    return { entry: entry, inflected: true, tense: rightHit.tense || '', form: raw, compound: true };
   }
 
   buildFaWordIndex();
@@ -1285,8 +1239,7 @@
     });
     top.append(fa, fav);
     pop.appendChild(top);
-    if (hit.compound) pop.appendChild(el('div', 'story-pop-note', 'Birleşik fiil · mastar anlamı'));
-    else if (hit.suffix) pop.appendChild(el('div', 'story-pop-note', 'Ekli form · ' + hit.base + ' (-' + hit.suffix + ')'));
+    if (hit.suffix) pop.appendChild(el('div', 'story-pop-note', 'Ekli form · ' + hit.base + ' (-' + hit.suffix + ')'));
     else if (inflected) pop.appendChild(el('div', 'story-pop-note', 'Çekimli form · mastar anlamı'));
     if (entry.pron) pop.appendChild(el('div', 'story-pop-pron', entry.pron));
     pop.appendChild(el('div', 'story-pop-tr', entry.tr));
@@ -1299,60 +1252,18 @@
   function renderStoryFa(text) {
     const frag = document.createDocumentFragment();
     const src = String(text || '');
-    const toks = [];
-    let match;
-    FA_TOKEN_RE.lastIndex = 0;
-    while ((match = FA_TOKEN_RE.exec(src)) !== null) {
-      toks.push({ raw: match[0], start: match.index, end: match.index + match[0].length });
-    }
     let last = 0;
-    let i = 0;
-    while (i < toks.length) {
-      const start = toks[i].start;
-      let end = toks[i].end;
-      let consumed = 1;
-      let hit = null;
-      const max = Math.min(i + 3, toks.length);
-      // Önce çoklu doğrudan eşleşme, sonra türetilmiş birleşik fiil, en sonda tek kelime.
-      for (let j = max; j > i + 1; j--) {
-        const phrase = src.slice(toks[i].start, toks[j - 1].end);
-        const h = lookupFaWord(phrase);
-        if (h) {
-          hit = h;
-          end = toks[j - 1].end;
-          consumed = j - i;
-          break;
-        }
-      }
-      if (!hit) {
-        for (let j = max; j > i + 1; j--) {
-          const phrase = src.slice(toks[i].start, toks[j - 1].end);
-          for (let k = i + 1; k < j; k++) {
-            const leftRaw = stripRa(src.slice(toks[i].start, toks[k - 1].end));
-            const rightRaw = stripRa(src.slice(toks[k].start, toks[j - 1].end));
-            if (!leftRaw || !rightRaw) continue;
-            const compound = makeCompoundHit(lookupFaWord(leftRaw), lookupFaWord(rightRaw), phrase);
-            if (compound) {
-              hit = compound;
-              end = toks[j - 1].end;
-              consumed = j - i;
-              break;
-            }
-          }
-          if (hit) break;
-        }
-      }
-      if (!hit) {
-        const single = lookupFaWord(toks[i].raw);
-        if (single) hit = single;
-      }
-      if (start > last) frag.appendChild(document.createTextNode(src.slice(last, start)));
+    let m;
+    FA_TOKEN_RE.lastIndex = 0;
+    while ((m = FA_TOKEN_RE.exec(src)) !== null) {
+      if (m.index > last) frag.appendChild(document.createTextNode(src.slice(last, m.index)));
+      const raw = m[0];
+      const hit = lookupFaWord(raw);
       if (hit) {
         const cls = 'story-token'
           + (hit.inflected ? ' inflected' : '')
-          + (hit.compound ? ' compound' : '')
           + (hit.suffix ? ' suffixed' : '');
-        const btn = el('button', cls, src.slice(start, end));
+        const btn = el('button', cls, raw);
         btn.type = 'button';
         btn.setAttribute('dir', 'rtl');
         btn.dataset.wordId = hit.entry.id;
@@ -1366,12 +1277,11 @@
         });
         frag.appendChild(btn);
       } else {
-        const span = el('span', 'story-token plain', src.slice(start, end));
+        const span = el('span', 'story-token plain', raw);
         span.setAttribute('dir', 'rtl');
         frag.appendChild(span);
       }
-      last = end;
-      i += consumed;
+      last = m.index + raw.length;
     }
     if (last < src.length) frag.appendChild(document.createTextNode(src.slice(last)));
     return frag;
