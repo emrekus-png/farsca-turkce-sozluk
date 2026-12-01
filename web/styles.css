@@ -153,6 +153,10 @@ main { flex: 1; padding: 0 16px 16px; }
   background: var(--surface); border: 1px solid var(--border);
   border-radius: var(--radius); padding: 12px 12px 10px; box-shadow: var(--shadow);
 }
+.card.card-target {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft), var(--shadow);
+}
 .card-head { display: flex; align-items: flex-start; gap: 10px; }
 .card-main { flex: 1; min-width: 0; }
 .word-line { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
@@ -211,10 +215,46 @@ main { flex: 1; padding: 0 16px 16px; }
 }
 .story-title-tr { color: var(--muted); font-size: .82rem; }
 .story-arrow { color: var(--accent); font-size: 1.1rem; }
-.story-body { display: grid; gap: 14px; padding: 0 15px 15px; }
+.story-body { display: grid; gap: 12px; padding: 0 15px 15px; }
 .story-body[hidden] { display: none; }
 .story-body > .story-text {
   border-top: 1px solid var(--border); padding-top: 12px; white-space: pre-wrap;
+}
+.story-hint { color: var(--muted); font-size: .72rem; line-height: 1.4; }
+.story-sentences { display: grid; gap: 8px; }
+.story-sentence {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  padding: 10px 12px;
+  cursor: pointer;
+  transition: border-color .15s ease, background .15s ease, box-shadow .15s ease;
+}
+.story-sentence:hover,
+.story-sentence:focus-visible {
+  border-color: var(--accent);
+  outline: none;
+}
+.story-sentence.open {
+  border-color: var(--accent);
+  background: var(--surface);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+.story-sentence.no-tr { cursor: default; }
+.story-sentence-fa {
+  font-family: "Noto Naskh Arabic", "Amiri", serif; font-size: 1.12rem;
+  line-height: 1.9; direction: rtl; text-align: right;
+}
+.story-sentence-tr {
+  border-top: 1px dashed var(--border);
+  margin-top: 8px;
+  padding-top: 8px;
+  color: var(--text);
+  direction: ltr;
+  font-size: .92rem;
+  font-weight: 600;
+  line-height: 1.5;
+  text-align: left;
 }
 .story-tr, .story-pron { line-height: 1.6; }
 .story-fa {
