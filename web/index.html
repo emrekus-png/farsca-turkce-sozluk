@@ -324,6 +324,7 @@
           <button class="chip active" data-cloud-tab="queue" type="button">Onay kuyruğu</button>
           <button class="chip" data-cloud-tab="words" type="button">Bulut kelimeleri</button>
           <button class="chip" data-cloud-tab="suggestions" type="button">Öneriler</button>
+          <button class="chip" data-cloud-tab="stories" type="button">Hikayeler</button>
         </div>
         <div class="cloud-bulk" id="cloudBulkBar">
           <button class="cloud-btn primary" id="btnCloudApproveAll" type="button">Tümünü onayla</button>
@@ -340,6 +341,9 @@
         <div class="cloud-dup-bar" id="cloudDupBar" hidden>
           <button class="cloud-btn" id="btnCloudFindDup" type="button">Tekrarları bul</button>
           <button class="cloud-btn" id="btnCloudPronAudit" type="button">Pron denetimi</button>
+        </div>
+        <div class="cloud-bulk" id="cloudStoryBar" hidden>
+          <button class="cloud-btn primary" id="btnStoryNew" type="button">Yeni hikaye</button>
         </div>
         <div id="cloudList" class="cloud-list"></div>
         <div class="cloud-actions">
@@ -368,6 +372,36 @@
         <label class="field"><span>Örnek (Türkçe)</span><input id="cloudEditExTr" autocomplete="off"></label>
         <button class="primary-btn full" id="btnCloudEditSave" type="button">Kaydet</button>
         <p class="muted small" id="cloudEditMsg" role="status"></p>
+      </div>
+    </div>
+  </div>
+
+  <!-- HİKAYE EKLE/DÜZENLE -->
+  <div class="sheet" id="storyEditSheet" hidden>
+    <div class="sheet-backdrop" data-close="storyEditSheet"></div>
+    <div class="sheet-panel">
+      <div class="sheet-head">
+        <h2>Okuma pratiği hikayesi</h2>
+        <button class="icon-btn" type="button" data-close="storyEditSheet" aria-label="Kapat">×</button>
+      </div>
+      <div class="sheet-body">
+        <label class="field"><span>Seviye</span>
+          <select id="storyLevel">
+            <option value="kolay">Kolay</option>
+            <option value="orta">Orta</option>
+            <option value="zor">Zor</option>
+          </select>
+        </label>
+        <label class="field"><span>Başlık (Farsça)</span><input id="storyTitleFa" dir="rtl" autocomplete="off"></label>
+        <label class="field"><span>Başlık (Türkçe)</span><input id="storyTitleTr" autocomplete="off"></label>
+        <label class="field"><span>Metin (Farsça)</span><textarea id="storyFa" rows="5" dir="rtl"></textarea></label>
+        <label class="field"><span>Metin (Türkçe)</span><textarea id="storyTr" rows="5"></textarea></label>
+        <label class="field"><span>Telaffuz</span><textarea id="storyPron" rows="4"></textarea></label>
+        <div class="sheet-actions-row">
+          <button class="primary-btn full" id="btnStorySave" type="button">Kaydet</button>
+          <button class="cloud-btn danger" id="btnStoryDelete" type="button" hidden>Sil</button>
+        </div>
+        <p class="muted small" id="storyMsg" role="status"></p>
       </div>
     </div>
   </div>

@@ -83,18 +83,36 @@
     { key: 'kolay', label: 'Kolay' },
   ];
   const STORY_LEVEL_KEYS = new Set(STORY_LEVELS.map((l) => l.key));
-  const STORIES = (Array.isArray(window.STORIES) ? window.STORIES : [])
-    .map((s, i) => ({
-      id: String(s.id || `hikaye-${i + 1}`),
-      level: String(s.level || '').trim().toLowerCase(),
-      titleFa: String(s.titleFa || '').trim(),
-      titleTr: String(s.titleTr || '').trim(),
-      fa: String(s.fa || '').trim(),
-      tr: String(s.tr || '').trim(),
-      pron: String(s.pron || '').trim(),
-    }))
+  function normalizeStory(s, i) {
+    const level = String((s && s.level) || '').trim().toLowerCase();
+    return {
+      id: String((s && s.id) || `hikaye-${i + 1}`),
+      level: STORY_LEVEL_KEYS.has(level) ? level : 'kolay',
+      titleFa: String((s && s.titleFa) || '').trim(),
+      titleTr: String((s && s.titleTr) || '').trim(),
+      fa: String((s && s.fa) || '').trim(),
+      tr: String((s && s.tr) || '').trim(),
+      pron: String((s && s.pron) || '').trim(),
+    };
+  }
+  function mergeStories(primary, fallback) {
+    const out = [];
+    const seen = new Set();
+    (primary || []).concat(fallback || []).forEach((s, i) => {
+      const n = normalizeStory(s, i);
+      if (!n.id || seen.has(n.id)) return;
+      if (!(n.titleFa || n.titleTr || n.fa || n.tr || n.pron)) return;
+      seen.add(n.id);
+      out.push(n);
+    });
+    return out;
+  }
+  const BUNDLED_STORIES = (Array.isArray(window.STORIES) ? window.STORIES : []).map(normalizeStory)
     .filter((s) => STORY_LEVEL_KEYS.has(s.level) && (s.titleFa || s.titleTr || s.fa || s.tr || s.pron));
+  let cloudStories = load('fatr.stories.v1', []);
+  let STORIES = mergeStories(cloudStories, BUNDLED_STORIES);
   let storyLevel = 'zor';
+  let editingStoryId = null;
 
   const $ = (sel, root) => (root || document).querySelector(sel);
   const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
@@ -110,6 +128,7 @@
       .replace(/\u0643/g, 'ک')           // ك
       .replace(/\u0629/g, 'ه')           // ة
       .replace(/[\u0622\u0623\u0625]/g, 'ا') // آ أ إ
+      .replace(/\u200c/g, '')            // ZWNJ
       .replace(/\u0640/g, '')            // tatweel
       .replace(/\s+/g, ' ')
       .trim()
@@ -683,11 +702,84 @@
   let pool = buildPool();
   let featured = [];
 
+  let faWordIndex = new Map();
+  let faFormIndex = new Map();
+
+  function normFaLookup(s) {
+    return normFa(s).replace(/\s+/g, '');
+  }
+
+  function addFaFormIndex(form, entry) {
+    const raw = String(form || '').trim();
+    if (!raw) return;
+    const k = normFa(raw);
+    const k2 = normFaLookup(raw);
+    if (k && !faWordIndex.has(k) && !faFormIndex.has(k)) faFormIndex.set(k, entry);
+    if (k2 && !faWordIndex.has(k2) && !faFormIndex.has(k2)) faFormIndex.set(k2, entry);
+  }
+
+  function buildFaWordIndex() {
+    const m = new Map();
+    pool.forEach(function (e) {
+      if (!e || !e.fa) return;
+      const k = normFa(e.fa);
+      const k2 = normFaLookup(e.fa);
+      if (k && !m.has(k)) m.set(k, e);
+      if (k2 && !m.has(k2)) m.set(k2, e);
+    });
+    faWordIndex = m;
+
+    const fm = new Map();
+    faFormIndex = fm;
+    pool.forEach(function (e) {
+      if (!e || !isVerb(e)) return;
+      let data;
+      try { data = conjugateFull(e); } catch (err) { return; }
+      const tenses = (data && data.tenses) || {};
+      Object.keys(tenses).forEach(function (tk) {
+        (tenses[tk] || []).forEach(function (row) {
+          if (row && row.fa) addFaFormIndex(row.fa, e);
+        });
+      });
+      // Common present variants: رویم/روم, شویم/شوم, می‌آیم already ok
+      const faSplit = splitWord(e.fa);
+      const pronSplit = splitWord(e.pron);
+      const s = stemOf(faSplit.last, pronSplit.last, !!faSplit.prefix);
+      const pfx = faSplit.prefix ? faSplit.prefix + ' ' : '';
+      const now = String(s.now || '');
+      if (/[\u0648\u0627]$/.test(now)) { // و or ا ending: also index without inserted ی
+        const ends = ['م','ی','د','یم','ید','ند'];
+        const pfx2 = pfx + (NO_PRES_POS.has(canonicalFa(faSplit.last)) ? '' : POS_PARTICLE + ' ');
+        ends.forEach(function (end) { addFaFormIndex(pfx2 + now + end, e); });
+      }
+    });
+  }
+
+  function lookupFaWord(raw) {
+    const k = normFa(raw);
+    const k2 = normFaLookup(raw);
+    if (!k && !k2) return null;
+    const direct = faWordIndex.get(k) || faWordIndex.get(k2);
+    if (direct) return { entry: direct, inflected: false, form: raw };
+    const form = faFormIndex.get(k) || faFormIndex.get(k2);
+    if (form) return { entry: form, inflected: true, form: raw };
+    return null;
+  }
+
+  buildFaWordIndex();
+
   function refreshPool() {
     pool = buildPool();
     featured = pool.slice().sort(() => Math.random() - 0.5).slice(0, 12);
+    buildFaWordIndex();
     $('#footerCount').textContent = pool.length + ' kelime';
     $('#resultInfo').textContent = pool.length + ' kelime yüklendi';
+  }
+
+  function refreshStories() {
+    STORIES = mergeStories(cloudStories, BUNDLED_STORIES);
+    renderReading();
+    if (cloudTab === 'stories' && cloudAuthed) renderCloudStories();
   }
 
   /* ============================== Arama ============================== */
@@ -1080,19 +1172,97 @@
     });
   }
 
+  const FA_TOKEN_RE = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF\u200C]+/g;
+  let storyPopover = null;
+  let storyPopoverEntryId = null;
+
+  function closeStoryPopover() {
+    if (storyPopover) { storyPopover.remove(); storyPopover = null; }
+    storyPopoverEntryId = null;
+    $$('.story-token.active').forEach(function (n) { n.classList.remove('active'); });
+  }
+
+  function openStoryPopover(tokenEl, hit) {
+    closeStoryPopover();
+    const entry = hit.entry || hit;
+    const inflected = !!hit.inflected;
+    const pop = el('div', 'story-pop');
+    const top = el('div', 'story-pop-top');
+    const fa = el('span', 'story-pop-fa', entry.fa);
+    fa.setAttribute('dir', 'rtl');
+    const fav = el('button', 'mini-btn story-pop-fav' + (favorites.includes(entry.id) ? ' active' : ''), favorites.includes(entry.id) ? '★' : '☆');
+    fav.type = 'button';
+    fav.title = favorites.includes(entry.id) ? 'Favoriden çıkar' : 'Favoriye ekle';
+    fav.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      toggleFav(entry.id);
+      const on = favorites.includes(entry.id);
+      fav.classList.toggle('active', on);
+      fav.textContent = on ? '★' : '☆';
+      fav.title = on ? 'Favoriden çıkar' : 'Favoriye ekle';
+    });
+    top.append(fa, fav);
+    pop.appendChild(top);
+    if (inflected) pop.appendChild(el('div', 'story-pop-note', 'Çekimli form · mastar anlamı'));
+    if (entry.pron) pop.appendChild(el('div', 'story-pop-pron', entry.pron));
+    pop.appendChild(el('div', 'story-pop-tr', entry.tr));
+    tokenEl.classList.add('active');
+    tokenEl.appendChild(pop);
+    storyPopover = pop;
+    storyPopoverEntryId = entry.id;
+  }
+
+  function renderStoryFa(text) {
+    const frag = document.createDocumentFragment();
+    const src = String(text || '');
+    let last = 0;
+    let m;
+    FA_TOKEN_RE.lastIndex = 0;
+    while ((m = FA_TOKEN_RE.exec(src)) !== null) {
+      if (m.index > last) frag.appendChild(document.createTextNode(src.slice(last, m.index)));
+      const raw = m[0];
+      const hit = lookupFaWord(raw);
+      if (hit) {
+        const btn = el('button', 'story-token' + (hit.inflected ? ' inflected' : ''), raw);
+        btn.type = 'button';
+        btn.setAttribute('dir', 'rtl');
+        btn.dataset.wordId = hit.entry.id;
+        btn.addEventListener('click', function (ev) {
+          ev.stopPropagation();
+          if (storyPopover && storyPopoverEntryId === hit.entry.id && btn.classList.contains('active')) {
+            closeStoryPopover();
+            return;
+          }
+          openStoryPopover(btn, hit);
+        });
+        frag.appendChild(btn);
+      } else {
+        const span = el('span', 'story-token plain', raw);
+        span.setAttribute('dir', 'rtl');
+        frag.appendChild(span);
+      }
+      last = m.index + raw.length;
+    }
+    if (last < src.length) frag.appendChild(document.createTextNode(src.slice(last)));
+    return frag;
+  }
+
   function renderReading() {
     const box = $('#readingList');
+    if (!box) return;
+    closeStoryPopover();
     box.innerHTML = '';
     $$('#readingLevels .chip').forEach((b) => b.classList.toggle('active', b.dataset.level === storyLevel));
 
     const list = STORIES.filter((s) => s.level === storyLevel);
-    $('#readingInfo').textContent = list.length ? list.length + ' hikâye' : '';
+    const info = $('#readingInfo');
+    if (info) info.textContent = list.length ? list.length + ' hikâye' : '';
 
     if (!list.length) {
       const e = el('div', 'empty');
       e.appendChild(el('div', 'big', '📖'));
       e.appendChild(el('div', '', STORIES.length ? 'Bu seviyede henüz hikâye yok.' : 'Henüz hikâye eklenmedi.'));
-      if (!STORIES.length) e.appendChild(el('div', 'small', 'Hikâyeler data/stories.json dosyasına eklenir.'));
+      if (!STORIES.length) e.appendChild(el('div', 'small', 'Yönetici girişinden Bulut yönetimi > Hikayeler bölümünden eklenebilir.'));
       box.appendChild(e);
       return;
     }
@@ -1113,15 +1283,17 @@
       const body = el('div', 'story-body');
       body.hidden = true;
       const blocks = [];
-      if (story.fa) blocks.push({ cls: 'story-fa', text: story.fa, rtl: true });
+      if (story.fa) blocks.push({ cls: 'story-fa', text: story.fa, rtl: true, fa: true });
       if (story.tr) blocks.push({ cls: 'story-tr', text: story.tr });
       if (story.pron) blocks.push({ cls: 'story-pron', text: story.pron });
       if (!blocks.length) {
         body.appendChild(el('div', 'muted small', 'Bu hikâyede metin yok.'));
       } else {
         blocks.forEach((b) => {
-          const node = el('div', 'story-text ' + b.cls, b.text);
+          const node = el('div', 'story-text ' + b.cls);
           if (b.rtl) node.setAttribute('dir', 'rtl');
+          if (b.fa) node.appendChild(renderStoryFa(b.text));
+          else node.textContent = b.text;
           body.appendChild(node);
         });
       }
@@ -1134,6 +1306,7 @@
         body.hidden = !willOpen;
         arrow.textContent = willOpen ? '▴' : '▾';
         summary.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+        if (!willOpen) closeStoryPopover();
       });
 
       wrap.append(summary, body);
@@ -1743,6 +1916,10 @@
 
   // Android geri tuşu / Escape için tek gezinme noktası.
   function handleBack() {
+    if (storyPopover) {
+      closeStoryPopover();
+      return;
+    }
     if (sheetStack.length) {
       closeSheet(sheetStack[sheetStack.length - 1]);
       return;
@@ -1838,21 +2015,24 @@
     Promise.all(writes).then(function () {
       try { return AppCloud.pull(!!force); } catch (e) { return Promise.resolve(null); }
     }).then(function (list) {
-      if (!Array.isArray(list)) return null;
-      approvedCloud = list;
-      save(KEYS.cloud, list);
-      const approvedIds = new Set(list.map(function (x) { return x.wordId || x.id; }));
-      submittedIds = submittedIds.filter(function (id) { return !approvedIds.has(id); });
-      saveSubmitted();
+      if (Array.isArray(list)) {
+        approvedCloud = list;
+        save(KEYS.cloud, list);
+        const approvedIds = new Set(list.map(function (x) { return x.wordId || x.id; }));
+        submittedIds = submittedIds.filter(function (id) { return !approvedIds.has(id); });
+        saveSubmitted();
+      }
       try {
         return Promise.all([
           (function () { try { return AppCloud.pullHiddenSeeds ? AppCloud.pullHiddenSeeds() : null; } catch (e) { return null; } })(),
-          (function () { try { return AppCloud.pullResolvedSuggestions ? AppCloud.pullResolvedSuggestions() : null; } catch (e) { return null; } })()
+          (function () { try { return AppCloud.pullResolvedSuggestions ? AppCloud.pullResolvedSuggestions() : null; } catch (e) { return null; } })(),
+          (function () { try { return AppCloud.pullStories ? AppCloud.pullStories(!!force) : null; } catch (e) { return null; } })()
         ]);
-      } catch (e) { return [null, null]; }
+      } catch (e) { return [null, null, null]; }
     }).then(function (cloudMeta) {
-      const hidden = cloudMeta[0];
-      const resolved = cloudMeta[1];
+      const hidden = (cloudMeta && cloudMeta[0]) || null;
+      const resolved = (cloudMeta && cloudMeta[1]) || null;
+      const stories = (cloudMeta && cloudMeta[2]) || null;
       if (Array.isArray(hidden) && hidden.length) {
         hiddenSeeds = Array.from(new Set(hiddenSeeds.concat(hidden)));
         saveHiddenSeeds();
@@ -1866,7 +2046,12 @@
         outbox = outbox.filter(function (x) { return !(x.kind === 'fix' && done.has(x.suggestionKey)); });
         if (outbox.length !== outBefore) saveOutbox();
       }
+      if (Array.isArray(stories)) {
+        cloudStories = stories;
+        save('fatr.stories.v1', stories);
+      }
       refreshPool();
+      refreshStories();
       renderResults();
       renderFavorites();
       if (cloudAuthed) renderCloudAdmin();
@@ -1924,8 +2109,19 @@
 
   function renderCloudAdmin() {
     if (!cloudAuthed) return;
+    const bulk = $('#cloudBulkBar');
+    const sug = $('#cloudSuggestionBar');
+    const search = $('#cloudSearchBar');
+    const dup = $('#cloudDupBar');
+    const storyBar = $('#cloudStoryBar');
+    if (bulk) bulk.hidden = cloudTab !== 'queue';
+    if (sug) sug.hidden = cloudTab !== 'suggestions';
+    if (search) search.hidden = !(cloudTab === 'words' && cloudDupMode);
+    if (dup) dup.hidden = cloudTab !== 'words';
+    if (storyBar) storyBar.hidden = cloudTab !== 'stories';
     if (cloudTab === 'queue') renderCloudQueue();
     else if (cloudTab === 'suggestions') renderCloudSuggestions();
+    else if (cloudTab === 'stories') renderCloudStories();
     else renderCloudWords();
   }
 
@@ -1975,6 +2171,7 @@
     $('#cloudSuggestionBar').hidden = true;
     $('#cloudSearchBar').hidden = true;
     $('#cloudDupBar').hidden = true;
+    const storyBar = $('#cloudStoryBar'); if (storyBar) storyBar.hidden = true;
     $('#btnCloudApproveAll').disabled = true;
     $('#btnCloudRejectAll').disabled = true;
     $('#btnCloudDeleteFound').disabled = true;
@@ -2056,6 +2253,7 @@
     $('#cloudSuggestionBar').hidden = false;
     $('#cloudSearchBar').hidden = true;
     $('#cloudDupBar').hidden = true;
+    const storyBar = $('#cloudStoryBar'); if (storyBar) storyBar.hidden = true;
     $('#btnCloudDeleteFound').disabled = true;
     cloudDupMode = false;
     cloudPronAuditMode = false;
@@ -2143,6 +2341,7 @@
     $('#cloudSuggestionBar').hidden = true;
     $('#cloudSearchBar').hidden = cloudDupMode;
     $('#cloudDupBar').hidden = false;
+    const storyBar = $('#cloudStoryBar'); if (storyBar) storyBar.hidden = true;
     // Kuyruk düğmeleri bu sekmede hiçbir zaman aktif kalmasın.
     pendingCloud = [];
     $('#btnCloudApproveAll').disabled = true;
@@ -2584,6 +2783,122 @@
     } catch (e) { $('#importMsg').textContent = e.message || 'Hata'; }
   }
 
+  /* ============================== Hikayeler (Bulut) ============================== */
+
+  function storyLevelLabel(level) {
+    if (level === 'zor') return 'Zor';
+    if (level === 'orta') return 'Orta';
+    return 'Kolay';
+  }
+
+  function resetStoryForm() {
+    editingStoryId = null;
+    const f = function (id) { const n = $('#' + id); if (n) n.value = ''; };
+    f('storyTitleFa'); f('storyTitleTr'); f('storyFa'); f('storyTr'); f('storyPron');
+    const lvl = $('#storyLevel'); if (lvl) lvl.value = 'kolay';
+    const msg = $('#storyMsg'); if (msg) msg.textContent = '';
+    const del = $('#btnStoryDelete'); if (del) del.hidden = true;
+  }
+
+  function fillStoryForm(s) {
+    editingStoryId = s.id || null;
+    const set = function (id, v) { const n = $('#' + id); if (n) n.value = v || ''; };
+    set('storyTitleFa', s.titleFa); set('storyTitleTr', s.titleTr);
+    set('storyFa', s.fa); set('storyTr', s.tr); set('storyPron', s.pron);
+    const lvl = $('#storyLevel'); if (lvl) lvl.value = s.level || 'kolay';
+    const del = $('#btnStoryDelete'); if (del) del.hidden = !editingStoryId;
+    const msg = $('#storyMsg'); if (msg) msg.textContent = '';
+  }
+
+  function renderCloudStories() {
+    const box = $('#cloudList');
+    box.innerHTML = '';
+    const bulk = $('#cloudBulkBar'); if (bulk) bulk.hidden = true;
+    const sug = $('#cloudSuggestionBar'); if (sug) sug.hidden = true;
+    const search = $('#cloudSearchBar'); if (search) search.hidden = true;
+    const dup = $('#cloudDupBar'); if (dup) dup.hidden = true;
+    const storyBar = $('#cloudStoryBar'); if (storyBar) storyBar.hidden = false;
+
+    const list = (STORIES || []).slice().sort(function (a, b) {
+      const la = STORY_LEVELS.findIndex(function (x) { return x.key === a.level; });
+      const lb = STORY_LEVELS.findIndex(function (x) { return x.key === b.level; });
+      if (la !== lb) return la - lb;
+      return String(a.titleTr || a.titleFa || a.id).localeCompare(String(b.titleTr || b.titleFa || b.id), 'tr');
+    });
+    $('#cloudStatus').textContent = AppCloud.currentUser() + ' • ' + list.length + ' hikaye';
+
+    if (!list.length) {
+      box.appendChild(el('div', 'cloud-empty', 'Henüz hikaye yok. Aşağıdan ekleyebilirsin.'));
+    } else {
+      const frag = document.createDocumentFragment();
+      list.forEach(function (s) {
+        const item = el('div', 'cloud-item');
+        const head = el('div', 'cw-suggest-head', storyLevelLabel(s.level) + ' • ' + (s.titleTr || s.titleFa || s.id));
+        item.appendChild(head);
+        if (s.titleFa) {
+          const fa = el('div', 'cw-fa', s.titleFa);
+          fa.setAttribute('dir', 'rtl');
+          item.appendChild(fa);
+        }
+        if (s.tr) item.appendChild(el('div', 'cw-tr', String(s.tr).slice(0, 120) + (String(s.tr).length > 120 ? '…' : '')));
+        const actions = el('div', 'cw-actions');
+        const edit = el('button', 'cloud-btn', 'Düzenle');
+        edit.type = 'button';
+        edit.addEventListener('click', function () { fillStoryForm(s); openSheet('storyEditSheet'); });
+        const del = el('button', 'cloud-btn danger', 'Sil');
+        del.type = 'button';
+        del.addEventListener('click', function () { deleteCloudStory(s); });
+        actions.append(edit, del);
+        item.appendChild(actions);
+        frag.appendChild(item);
+      });
+      box.appendChild(frag);
+    }
+  }
+
+  function saveCloudStory() {
+    if (!(isAdmin && cloudAuthed && window.AppCloud && AppCloud.isAdmin())) {
+      $('#storyMsg').textContent = 'Bu işlem için yönetici girişi gerekli.';
+      return;
+    }
+    const data = {
+      id: editingStoryId || ('hikaye_' + Date.now()),
+      level: ($('#storyLevel').value || 'kolay').trim(),
+      titleFa: $('#storyTitleFa').value.trim(),
+      titleTr: $('#storyTitleTr').value.trim(),
+      fa: $('#storyFa').value.trim(),
+      tr: $('#storyTr').value.trim(),
+      pron: $('#storyPron').value.trim(),
+    };
+    if (!data.titleFa && !data.titleTr && !data.fa && !data.tr) {
+      $('#storyMsg').textContent = 'En az bir başlık veya metin gir.';
+      return;
+    }
+    $('#storyMsg').textContent = 'Kaydediliyor…';
+    try {
+      AppCloud.saveStory(data).then(function () {
+        $('#storyMsg').textContent = 'Kaydedildi.';
+        closeSheet('storyEditSheet');
+        resetStoryForm();
+        toast('Hikaye kaydedildi');
+        syncCloud(true);
+      }).catch(function (e) { $('#storyMsg').textContent = e.message || 'Kaydetme hatası'; });
+    } catch (e) { $('#storyMsg').textContent = e.message || 'Kaydetme hatası'; }
+  }
+
+  function deleteCloudStory(s) {
+    if (!(isAdmin && cloudAuthed && window.AppCloud && AppCloud.isAdmin())) return;
+    if (!confirm('"' + (s.titleTr || s.titleFa || s.id) + '" hikayesi silinecek. Emin misin?')) return;
+    try {
+      AppCloud.deleteStory(s.id).then(function () {
+        closeSheet('storyEditSheet');
+        resetStoryForm();
+        toast('Hikaye silindi');
+        syncCloud(true);
+      }).catch(function (e) { alert(e.message || 'Silme hatası'); });
+    } catch (e) { alert(e.message || 'Silme hatası'); }
+  }
+
   /* ============================== Olay bağlamaları ============================== */
 
   function bind() {
@@ -2654,6 +2969,11 @@
     $$('[data-close]').forEach((b) => b.addEventListener('click', () => closeSheet(b.dataset.close)));
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') handleBack();
+    });
+    document.addEventListener('click', function (e) {
+      if (!storyPopover) return;
+      if (e.target.closest('.story-pop') || e.target.closest('.story-token')) return;
+      closeStoryPopover();
     });
 
     $('#setAppName').addEventListener('change', (e) => { if (!isAdmin) return; settings.appName = e.target.value; commitSettings(); });
@@ -2793,6 +3113,15 @@
       openSheet('importSheet');
     });
     $('#btnCloudEditSave').addEventListener('click', saveCloudEdit);
+    const btnStoryNew = $('#btnStoryNew');
+    if (btnStoryNew) btnStoryNew.addEventListener('click', function () { resetStoryForm(); openSheet('storyEditSheet'); });
+    const btnStorySave = $('#btnStorySave');
+    if (btnStorySave) btnStorySave.addEventListener('click', saveCloudStory);
+    const btnStoryDelete = $('#btnStoryDelete');
+    if (btnStoryDelete) btnStoryDelete.addEventListener('click', function () {
+      const s = STORIES.find(function (x) { return x.id === editingStoryId; });
+      if (s) deleteCloudStory(s);
+    });
     $$('[data-cloud-tab]').forEach(function (b) {
       b.addEventListener('click', function () {
         cloudTab = b.dataset.cloudTab;

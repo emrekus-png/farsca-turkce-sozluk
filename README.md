@@ -125,7 +125,7 @@ Yeni eklediğin bir kelimenin fiil sayılması için **Tür: fiil** yazman yeter
 
 ### Okuma pratiği hikâyeleri
 
-Uygulamada **Geçmiş** ile **Quiz** arasında `Okuma Pratiği` sekmesi vardır. Seviye sırası **Zor → Orta → Kolay** şeklindedir. Hikâyeler `data/stories.json` dosyasından gelir; dosya başlangıçta boştur, uygulama içinden hikâye ekleme yoktur.
+Uygulamada **Geçmiş** ile **Quiz** arasında `Okuma Pratiği` sekmesi vardır. Seviye sırası **Zor → Orta → Kolay** şeklindedir. Hikâyeler `data/stories.json` içindeki gömülü içerikten gelir; admin ayrıca uygulama içinden **Bulut yönetimi > Hikayeler** sekmesinden hikaye ekleyip düzenleyebilir/silebilir. Bu hikayeler Firestore `stories` koleksiyonuna kaydedilir ve cihazlara senkronize edilir; sadece admin yazabilir. Farsça metindeki sözlükte bulunan kelimelere dokununca anlamı görünür; çekimli fiiller mastar kaydına bağlanır ve popover’dan favoriye eklenebilir.
 
 Format:
 
@@ -181,6 +181,10 @@ service cloud.firestore {
       allow read: if true;
       allow write: if isAdmin();
     }
+    match /stories/{storyId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
   }
 }
 ```
@@ -191,8 +195,10 @@ service cloud.firestore {
 
 - `words/{fa::tr}` → onaylı kelimeler; herkes okur, sadece yönetici yazar.
 - `pending/{otomatikId}` → kullanıcı gönderimleri; herkes ekleyebilir, sadece yönetici okur/onaylar/siler.
+- `stories/{storyId}` → okuma pratiği hikayeleri; herkes okur, sadece yönetici yazar.
 - `meta/words` → kelime listesi sürüm numarası (`rev`); herkes okur, sadece yönetici yazar.
-- Cihaz önbelleği: `fatr.cloud.v1` (onaylı), `fatr.rev.v1` (sürüm), `fatr.submitted.v1` (bekleyen rozeti), `fatr.outbox.v1` (çevrimdışı kuyruk).
+- `meta/stories` → hikaye listesi sürüm numarası (`rev`); herkes okur, sadece yönetici yazar.
+- Cihaz önbelleği: `fatr.cloud.v1` (onaylı kelimeler), `fatr.rev.v1` (kelime sürümü), `fatr.stories.v1` (hikayeler), `fatr.storiesRev.v1` (hikaye sürümü), `fatr.submitted.v1` (bekleyen rozeti), `fatr.outbox.v1` (çevrimdışı kuyruk).
 
 ### Toplu ekleme ve büyük sözlükler
 

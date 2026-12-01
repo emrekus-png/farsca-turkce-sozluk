@@ -407,3 +407,65 @@ main { flex: 1; padding: 0 16px 16px; }
   display: inline-block; font-size: .66rem; background: #fff3cd; color: #7a5b00;
   border-radius: 99px; padding: 2px 7px; font-weight: 700;
 }
+/* Hikaye yönetimi */
+.sheet-actions-row { display:flex; gap:8px; align-items:center; }
+.sheet-actions-row .primary-btn { flex:1; }
+.sheet-actions-row .cloud-btn { min-width:88px; }
+#storyEditSheet textarea, #storyEditSheet select { width:100%; }
+#storyEditSheet textarea { resize:vertical; min-height:72px; }
+#cloudStoryBar .cloud-btn { width:100%; }
+
+/* Okuma pratiği kelime popover */
+.story-text.story-fa { overflow: visible; }
+.story-token {
+  display: inline;
+  padding: 0 1px;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  cursor: pointer;
+  border-radius: 4px;
+  position: relative;
+  white-space: pre-wrap;
+}
+.story-token:not(.plain):hover,
+.story-token:not(.plain):focus-visible,
+.story-token.active {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+  outline: none;
+}
+.story-token.plain { cursor: inherit; }
+.story-pop {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 30;
+  min-width: 180px;
+  max-width: min(280px, 78vw);
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  padding: 10px 12px;
+  direction: ltr;
+  text-align: left;
+  white-space: normal;
+}
+.story-pop-top { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:4px; }
+.story-pop-fa { font-family: "Noto Naskh Arabic","Amiri",serif; font-size:1.15rem; direction:rtl; }
+.story-pop-pron { color: var(--muted); font-size:.78rem; margin-bottom:2px; }
+.story-pop-tr { font-size:.9rem; font-weight:600; line-height:1.4; }
+.story-pop-fav { flex-shrink:0; }
+
+.story-token.inflected:not(.plain):hover,
+.story-token.inflected:not(.plain):focus-visible,
+.story-token.inflected.active {
+  background: color-mix(in srgb, var(--accent-2, #b45309) 16%, transparent);
+  color: var(--accent-2, #b45309);
+}
+.story-pop-note { color: var(--muted); font-size:.72rem; margin-bottom:4px; font-style: italic; }

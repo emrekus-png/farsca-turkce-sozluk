@@ -7,6 +7,8 @@
   const KEY_REV = 'fatr.rev.v1';
   const KEY_HIDDEN = 'fatr.hiddenSeeds.v1';
   const KEY_RESOLVED = 'fatr.resolvedSuggestions.v1';
+  const KEY_STORIES = 'fatr.stories.v1';
+  const KEY_STORIES_REV = 'fatr.storiesRev.v1';
   const BATCH_SIZE = 500; // Firestore tek batch işlem sınırı
 
   let auth = null;
@@ -72,6 +74,32 @@
     // Eski kayıtların doc.id'si fa::tr idi, yeniler sanitize docId.
     // İkisini de tutuyoruz ki tekrar kontrolü ve silme güvenilir olsun.
     return Object.assign({ id: doc.id, wordId: wid, docId: doc.id, legacyId: wid }, extra, d);
+  }
+
+  function storyId(s) {
+    const raw = String((s && s.id) || '').trim();
+    let id = raw.replace(/\//g, '_').replace(/[\u0000-\u001f\u007f]/g, '').replace(/^\.+|\.+$/g, '').trim();
+    if (!id) id = 'hikaye_' + Date.now();
+    if (id === '__proto__' || id === 'constructor' || id === 'prototype') id = '_' + id;
+    return id.slice(0, 200);
+  }
+
+  function cleanStory(s) {
+    const level = String((s && s.level) || 'kolay').trim().toLowerCase();
+    return {
+      id: storyId(s),
+      level: (level === 'kolay' || level === 'orta' || level === 'zor') ? level : 'kolay',
+      titleFa: String((s && s.titleFa) || '').trim(),
+      titleTr: String((s && s.titleTr) || '').trim(),
+      fa: String((s && s.fa) || '').trim(),
+      tr: String((s && s.tr) || '').trim(),
+      pron: String((s && s.pron) || '').trim(),
+    };
+  }
+
+  function fromStoryDoc(doc) {
+    const raw = doc.data() || {};
+    return Object.assign(cleanStory(Object.assign({}, raw, { id: doc.id })), { id: doc.id });
   }
 
   function ensure() {
@@ -174,6 +202,58 @@
         return list;
       });
     });
+  }
+
+  function cachedStories() { return load(KEY_STORIES, []); }
+
+  function bumpStoriesRevision() {
+    if (!ready || !admin || !online()) return Promise.resolve();
+    const ref = store.collection('meta').doc('stories');
+    return ref.set({ rev: firebase.firestore.FieldValue.increment(1) }, { merge: true })
+      .then(function () { return ref.get(); })
+      .then(function (d) { save(KEY_STORIES_REV, Number((d.data() && d.data().rev) || 1) || 1); })
+      .catch(function () {});
+  }
+
+  function pullStories(force) {
+    if (!ready || !online()) return Promise.resolve(cachedStories());
+    const revRef = store.collection('meta').doc('stories');
+    const cachedRev = Number(load(KEY_STORIES_REV, 0)) || 0;
+    return revRef.get().then(function (d) {
+      const rev = Number((d.data() && d.data().rev) || 0) || 0;
+      if (!force && cachedRev > 0 && rev <= cachedRev) return cachedStories();
+      return store.collection('stories').get().then(function (snap) {
+        const list = snap.docs.map(fromStoryDoc);
+        save(KEY_STORIES, list);
+        save(KEY_STORIES_REV, rev);
+        return list;
+      });
+    }).catch(function () {
+      return store.collection('stories').get().then(function (snap) {
+        const list = snap.docs.map(fromStoryDoc);
+        save(KEY_STORIES, list);
+        return list;
+      }).catch(function () { return cachedStories(); });
+    });
+  }
+
+  function saveStory(story) {
+    ensure();
+    if (!admin) return Promise.reject(new Error('Bu hesap yönetici değil'));
+    const s = cleanStory(story);
+    if (!s.titleFa && !s.titleTr && !s.fa && !s.tr && !s.pron) {
+      return Promise.reject(new Error('Hikaye boş olamaz'));
+    }
+    return store.collection('stories').doc(s.id).set(Object.assign({}, s, {
+      updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+    }), { merge: true }).then(bumpStoriesRevision).then(function () { return s.id; });
+  }
+
+  function deleteStory(id) {
+    ensure();
+    if (!admin) return Promise.reject(new Error('Bu hesap yönetici değil'));
+    const sid = storyId({ id: id });
+    return store.collection('stories').doc(sid).delete().then(bumpStoriesRevision);
   }
 
   // Yönetici yazışmalarından sonra sürüm numarasını artır; diğer cihazlar bunu görür.
@@ -527,5 +607,9 @@
     deleteApprovedMany: deleteApprovedMany,
     exportAllCloud: exportAllCloud,
     clearAllCloud: clearAllCloud,
+    pullStories: pullStories,
+    cachedStories: cachedStories,
+    saveStory: saveStory,
+    deleteStory: deleteStory,
   };
 })();
