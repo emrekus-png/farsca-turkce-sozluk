@@ -1268,8 +1268,8 @@
         btn.dataset.wordId = hit.entry.id;
         btn.addEventListener('click', function (ev) {
           ev.stopPropagation();
-          if (sentenceEl && !sentenceEl.classList.contains('open') && $('.story-sentence-tr', sentenceEl)) {
-            toggleStorySentence(sentenceEl);
+          if (sentenceEl && sentenceEl.getAttribute('data-tr') && !sentenceEl.classList.contains('active')) {
+            selectStorySentence(sentenceEl);
             return;
           }
           if (storyPopover && storyPopoverEntryId === hit.entry.id && btn.classList.contains('active')) {
@@ -1317,32 +1317,42 @@
     return [{ fa: fa, tr: tr }];
   }
 
-  function setStorySentenceOpen(sentenceEl, open) {
-    if (!sentenceEl) return;
-    const tr = $('.story-sentence-tr', sentenceEl);
-    if (!tr) {
-      sentenceEl.classList.remove('open');
-      sentenceEl.setAttribute('aria-expanded', 'false');
-      return;
-    }
-    sentenceEl.classList.toggle('open', !!open);
-    sentenceEl.setAttribute('aria-expanded', open ? 'true' : 'false');
-    tr.hidden = !open;
-  }
-
-  function closeStorySentences(root) {
-    $$('.story-sentence.open', root || document).forEach(function (node) {
-      setStorySentenceOpen(node, false);
+  function closeStorySentenceStrips(root) {
+    const scope = root || document;
+    $$('.story-sentence-inline.active', scope).forEach(function (node) {
+      node.classList.remove('active');
+      node.setAttribute('aria-expanded', 'false');
+    });
+    $$('.story-sentence-strip', scope).forEach(function (strip) {
+      strip.hidden = true;
+      const text = $('.story-sentence-strip-text', strip);
+      if (text) text.textContent = '';
     });
   }
 
-  function toggleStorySentence(sentenceEl) {
+  function clearStorySentenceSelection() {
+    if (!$('.story-sentence-inline.active')) return false;
+    closeStorySentenceStrips(document);
+    return true;
+  }
+
+  function selectStorySentence(sentenceEl) {
     if (!sentenceEl) return;
-    const willOpen = !sentenceEl.classList.contains('open');
+    const tr = sentenceEl.getAttribute('data-tr') || '';
+    if (!tr) return;
     const body = sentenceEl.closest('.story-body');
+    const already = sentenceEl.classList.contains('active');
     closeStoryPopover();
-    if (willOpen) closeStorySentences(body || document);
-    setStorySentenceOpen(sentenceEl, willOpen);
+    closeStorySentenceStrips(document);
+    if (already) return;
+    sentenceEl.classList.add('active');
+    sentenceEl.setAttribute('aria-expanded', 'true');
+    const strip = body ? $('.story-sentence-strip', body) : null;
+    if (!strip) return;
+    const text = $('.story-sentence-strip-text', strip);
+    if (text) text.textContent = tr;
+    strip.hidden = false;
+    if (strip.scrollIntoView) strip.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
 
   function openDictionaryEntry(entry) {
@@ -1402,36 +1412,48 @@
       const body = el('div', 'story-body');
       body.hidden = true;
       if (story.fa) {
-        if (story.tr) body.appendChild(el('div', 'story-hint', 'Cümleye dokun → Türkçe · Açıkken kelimeye dokun → anlam/favori'));
-        const sentences = el('div', 'story-sentences');
-        alignStorySentences(story.fa, story.tr).forEach(function (pair) {
-          const sentence = el('div', 'story-sentence');
+        if (story.tr) body.appendChild(el('div', 'story-hint', 'Cümleye dokun → Türkçe · Seçili cümlede kelimeye dokun → anlam/favori'));
+        const prose = el('p', 'story-prose');
+        prose.setAttribute('dir', 'rtl');
+        const pairs = alignStorySentences(story.fa, story.tr);
+        pairs.forEach(function (pair, idx) {
+          const sentence = el('span', 'story-sentence-inline');
           sentence.tabIndex = 0;
-          sentence.setAttribute('role', 'button');
           sentence.setAttribute('aria-expanded', 'false');
-          if (!pair.tr) sentence.classList.add('no-tr');
-          const faLine = el('div', 'story-sentence-fa');
-          faLine.setAttribute('dir', 'rtl');
-          faLine.appendChild(renderStoryFa(pair.fa, sentence));
-          sentence.appendChild(faLine);
-          if (pair.tr) {
-            const trLine = el('div', 'story-sentence-tr', pair.tr);
-            trLine.hidden = true;
-            sentence.appendChild(trLine);
-          }
-          sentence.addEventListener('click', function () {
-            toggleStorySentence(sentence);
+          if (pair.tr) sentence.setAttribute('data-tr', pair.tr);
+          else sentence.classList.add('no-tr');
+          sentence.appendChild(renderStoryFa(pair.fa, sentence));
+          sentence.addEventListener('click', function (ev) {
+            ev.stopPropagation();
+            selectStorySentence(sentence);
           });
           sentence.addEventListener('keydown', function (ev) {
             if (ev.target !== sentence) return;
             if (ev.key === 'Enter' || ev.key === ' ' || ev.key === 'Spacebar') {
               ev.preventDefault();
-              toggleStorySentence(sentence);
+              selectStorySentence(sentence);
             }
           });
-          sentences.appendChild(sentence);
+          prose.appendChild(sentence);
+          if (idx < pairs.length - 1) prose.appendChild(document.createTextNode(' '));
         });
-        body.appendChild(sentences);
+        body.appendChild(prose);
+        if (story.tr) {
+          const strip = el('div', 'story-sentence-strip');
+          strip.hidden = true;
+          const stripText = el('div', 'story-sentence-strip-text');
+          const stripClose = el('button', 'story-sentence-strip-close', '×');
+          stripClose.type = 'button';
+          stripClose.title = 'Çeviriyi kapat';
+          stripClose.setAttribute('aria-label', 'Çeviriyi kapat');
+          stripClose.addEventListener('click', function (ev) {
+            ev.stopPropagation();
+            closeStoryPopover();
+            closeStorySentenceStrips(body);
+          });
+          strip.append(stripText, stripClose);
+          body.appendChild(strip);
+        }
       } else if (story.tr) {
         const node = el('div', 'story-text story-tr');
         node.textContent = story.tr;
@@ -1449,7 +1471,8 @@
       summary.addEventListener('click', () => {
         const willOpen = body.hidden;
         $$('#readingList .story-body').forEach((x) => { x.hidden = true; });
-        $$('#readingList .story-sentence.open').forEach((x) => setStorySentenceOpen(x, false));
+        closeStoryPopover();
+        closeStorySentenceStrips(document);
         $$('#readingList .story-arrow').forEach((x) => { x.textContent = '▾'; });
         $$('#readingList .story-summary').forEach((x) => x.setAttribute('aria-expanded', 'false'));
         body.hidden = !willOpen;
@@ -2069,9 +2092,7 @@
       closeStoryPopover();
       return;
     }
-    const openSentence = $('.story-sentence.open');
-    if (openSentence) {
-      closeStorySentences(openSentence.closest('.story-body') || document);
+    if (clearStorySentenceSelection()) {
       return;
     }
     if (sheetStack.length) {
