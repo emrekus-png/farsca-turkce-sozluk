@@ -235,3 +235,4 @@ fa-tr-sozluk/
 
 - Seslendirme özelliği kaldırıldı; telaffuz yazı olarak gösterilir.
 - `app-debug.apk` kurulabilir bir derlemedir; Play Store için signed release gerekir.
+- Arama kutusunda telefon klavyesinin otomatik düzeltmesi açıktır. Bunun için `capacitor.config.json` içinde `android.captureInput` kapalı tutulmalı; açılırsa Android klavyesinin metin birleştirme/öneri akışı bozulabilir.
