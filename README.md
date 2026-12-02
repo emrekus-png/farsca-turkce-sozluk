@@ -93,7 +93,7 @@ GitHub'a push ettiğinde bu adım otomatik çalışır.
 2. Uygulamada üstteki **başlığa basılı tut** (yaklaşık 1 saniye) → PIN gir (varsayılan: `1234`) → **Firebase e-posta/şifre** ile giriş yap.
 3. Üstteki **Bulut yönetimi** bağlantısından:
    - **Onay kuyruğu**: kullanıcıların gönderdiği kelimeleri **Onayla** / **Reddet**.
-   - **Bulut kelimeleri**: onaylı kelimeleri **Düzenle** / **Sil**. **Tekrarları bul**, aynı Farsça yazıma sahip kayıtları—Türkçe çevirileri farklı olsa bile—tek grupta listeler; silme kararını admin verir.
+   - **Bulut kelimeleri**: onaylı kelimeleri **Düzenle** / **Sil**. Kelime satırlarındaki kutularla birden fazla kayıt seçilip **Seçilenleri sil** ile tek seferde silinebilir; **Görünenleri seç** o an listelenen kayıtları işaretler. **Tekrarları bul**, aynı Farsça yazıma sahip kayıtları—Türkçe çevirileri farklı olsa bile—tek grupta listeler; burada da çoklu seçim yapılabilir. Silme kararını admin verir.
    - **Toplu ekle**: girdiğin kelimeler doğrudan onaylı olarak buluta yazılır (tek kelime ekleme de yöneticiyken doğrudan onaylıya gider).
    - **Senkronize et**: buluttaki onaylı kelimeleri cihaza çeker.
 4. “Toplu ekle” ve “Bulut yönetimi” bağlantıları giriş yapmadan görünmez.
@@ -189,6 +189,8 @@ service cloud.firestore {
 }
 ```
 
+> Aynı kurallar repodaki `firestore.rules` dosyasında da tutulur. Daha önce kuralları yayınladıysan `match /stories/{storyId}` bloğunu sonradan eklemen gerekir; yoksa uygulamada hikaye kaydederken **missing or insufficient permissions** hatası alırsın. Kuralı ekledikten sonra **Yayınla** düğmesine bas.
+
 > `meta/words` dokümanındaki `rev` numarası, kelime listesi değiştiğinde artar. Uygulama açılışta sadece bu numarayı okur; değişmediyse onaylı kelimeleri yeniden indirmez. **"Senkronize et"** düğmesi her zaman tam çekiş yapar.
 
 ### Veri modeli
@@ -204,7 +206,7 @@ service cloud.firestore {
 
 - Firestore tek seferde en fazla **500 yazma** işlemine izin verir. Toplu ekleme, onay ve red işlemleri otomatik olarak 500'erli parçalara bölünür; binlerce kelime tek seferde eklenebilir.
 - Misafir tek kelime eklemesinde aynı `fa::tr` zaten onaylıysa kelime kuyruğa alınmaz, "Bu kelime zaten sözlükte" mesajı gösterilir. Toplu eklemede bu kontrol yapılmaz; aynı anahtar üzerine yazılır.
-- Yönetici **Bulut kelimeleri** sekmesinde arama yapabilir; liste ilk 200 kelimeyle sınırlıdır ve "Daha fazla göster" ile genişletilir. Böylece 10 bin kelimede ekran donmaz.
+- Yönetici **Bulut kelimeleri** sekmesinde arama yapabilir; liste ilk 200 kelimeyle sınırlıdır ve "Daha fazla göster" ile genişletilir. Böylece 10 bin kelimede ekran donmaz. **Görünenleri seç** yalnızca o an listelenen kayıtları seçer; sayfalama değişse de işaretli kayıtlar korunur.
 
 ## 5) Uygulama kimliğini değiştirme
 

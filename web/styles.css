@@ -404,6 +404,18 @@ main { flex: 1; padding: 0 16px 16px; }
 .cloud-search { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
 .cloud-dup-bar { margin-bottom: 10px; display: grid; grid-template-columns: 1fr; gap: 8px; }
 .cloud-dup-bar .cloud-btn { min-height: 38px; font-weight: 700; font-size: .8rem; padding: 8px 10px; }
+.cloud-select-bar {
+  display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
+  margin-bottom: 10px;
+}
+.cloud-select-bar[hidden] { display: none; }
+.cloud-select-info { font-size: .74rem; font-weight: 700; color: var(--muted); flex: 1 1 100%; }
+.cloud-check {
+  display: inline-flex; align-items: center; gap: 6px; width: fit-content;
+  font-size: .72rem; font-weight: 700; color: var(--muted); cursor: pointer;
+}
+.cloud-check input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+.cloud-item.selected { border-color: var(--accent); background: var(--accent-soft); }
 .update-box { border: 1px solid var(--border); background: var(--surface2); border-radius: 12px; padding: 12px; display: grid; gap: 8px; }
 .update-row { display: flex; justify-content: space-between; gap: 10px; font-size: .88rem; }
 .update-row b { color: var(--text); }

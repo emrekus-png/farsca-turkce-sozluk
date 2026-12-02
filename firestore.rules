@@ -1,0 +1,30 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Firebase Console'da bu satırdaki e-postayı admin hesabınla değiştir.
+    function isAdmin() {
+      return request.auth != null
+        && request.auth.token.email == 'SENIN_ADMIN_EPOSTAN';
+    }
+
+    match /words/{wordId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /pending/{wordId} {
+      allow create: if true;
+      allow read, update, delete: if isAdmin();
+    }
+
+    match /meta/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /stories/{storyId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+  }
+}

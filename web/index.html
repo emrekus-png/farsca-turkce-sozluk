@@ -341,6 +341,12 @@
         <div class="cloud-dup-bar" id="cloudDupBar" hidden>
           <button class="cloud-btn" id="btnCloudFindDup" type="button">Tekrarları bul</button>
         </div>
+        <div class="cloud-select-bar" id="cloudSelectBar" hidden>
+          <span class="cloud-select-info" id="cloudSelectInfo">0 seçili</span>
+          <button class="cloud-btn" id="btnCloudSelectAll" type="button">Görünenleri seç</button>
+          <button class="cloud-btn" id="btnCloudClearSelection" type="button">Seçimi temizle</button>
+          <button class="cloud-btn danger" id="btnCloudDeleteSelected" type="button" disabled>Seçilenleri sil (0)</button>
+        </div>
         <div class="cloud-bulk" id="cloudStoryBar" hidden>
           <button class="cloud-btn primary" id="btnStoryNew" type="button">Yeni hikaye</button>
         </div>
@@ -412,7 +418,7 @@
     <div class="sheet-backdrop" data-close="cloudDeleteSheet"></div>
     <div class="sheet-panel">
       <div class="sheet-head">
-        <h2>Arama sonuçlarını sil</h2>
+        <h2 id="cloudDeleteTitle">Kelimeleri sil</h2>
         <button class="icon-btn" type="button" data-close="cloudDeleteSheet" aria-label="Kapat">×</button>
       </div>
       <div class="sheet-body">
