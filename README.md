@@ -93,7 +93,7 @@ GitHub'a push ettiğinde bu adım otomatik çalışır.
 2. Uygulamada üstteki **başlığa basılı tut** (yaklaşık 1 saniye) → PIN gir (varsayılan: `1234`) → **Firebase e-posta/şifre** ile giriş yap.
 3. Üstteki **Bulut yönetimi** bağlantısından:
    - **Onay kuyruğu**: kullanıcıların gönderdiği kelimeleri **Onayla** / **Reddet**.
-   - **Bulut kelimeleri**: onaylı kelimeleri **Düzenle** / **Sil**.
+   - **Bulut kelimeleri**: onaylı kelimeleri **Düzenle** / **Sil**. **Tekrarları bul**, aynı Farsça yazıma sahip kayıtları—Türkçe çevirileri farklı olsa bile—tek grupta listeler; silme kararını admin verir.
    - **Toplu ekle**: girdiğin kelimeler doğrudan onaylı olarak buluta yazılır (tek kelime ekleme de yöneticiyken doğrudan onaylıya gider).
    - **Senkronize et**: buluttaki onaylı kelimeleri cihaza çeker.
 4. “Toplu ekle” ve “Bulut yönetimi” bağlantıları giriş yapmadan görünmez.
@@ -125,7 +125,7 @@ Yeni eklediğin bir kelimenin fiil sayılması için **Tür: fiil** yazman yeter
 
 ### Okuma pratiği hikâyeleri
 
-Uygulamada **Geçmiş** ile **Quiz** arasında `Okuma Pratiği` sekmesi vardır. Seviye sırası **Zor → Orta → Kolay** şeklindedir. Hikâyeler `data/stories.json` içindeki gömülü içerikten gelir; admin ayrıca uygulama içinden **Bulut yönetimi > Hikayeler** sekmesinden hikaye ekleyip düzenleyebilir/silebilir. Bu hikayeler Firestore `stories` koleksiyonuna kaydedilir ve cihazlara senkronize edilir; sadece admin yazabilir. Farsça metin düz yazı olarak kalır; bir cümleye dokununca o cümle vurgulanır ve Türkçesi hemen o cümlenin altında sade bir satır olarak görünür. Seçili cümlede fiile dokununca anlam/favori penceresi çıkar; fiil olmayan kelimelerde anlam penceresi açılmaz. Penceredeki mastara dokununca Sözlük sekmesinde o mastarın kartı açılır. Çekimler sözlük kartının sağındaki çekim düğmesinden görülebilir. Telaffuz hikâyenin altında kalır. Favoriye ekleme popover’dan yapılır.
+Uygulamada **Geçmiş** ile **Quiz** arasında `Okuma Pratiği` sekmesi vardır. Seviye sırası **Zor → Orta → Kolay** şeklindedir. Hikâyeler `data/stories.json` içindeki gömülü içerikten gelir; admin ayrıca uygulama içinden **Bulut yönetimi > Hikayeler** sekmesinden hikaye ekleyip düzenleyebilir/silebilir. Bu hikayeler Firestore `stories` koleksiyonuna kaydedilir ve cihazlara senkronize edilir; sadece admin yazabilir. Farsça metin düz yazı olarak kalır; bir cümleye dokununca o cümle yerinde Türkçeye döner, tekrar dokununca Farsçaya geri gelir. Aynı anda tek cümle Türkçe olur; satır uzunluğu farkından doğan ufak kayma olabilir. Fiile dokununca anlam/favori penceresi çıkar; fiil olmayan kelimelerde anlam penceresi açılmaz. Penceredeki mastara dokununca Sözlük sekmesinde o mastarın kartı açılır. Çekimler sözlük kartının sağındaki çekim düğmesinden görülebilir. Telaffuz hikâyenin altında kalır. Favoriye ekleme popover’dan yapılır.
 
 Format:
 

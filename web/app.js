@@ -69,7 +69,6 @@
   let cloudVisibleWords = [];
   let cloudShowAll = false;
   let cloudDupMode = false;
-  let cloudPronAuditMode = false;
 
   // Donanımsal geri tuşu için gezinme yığınları.
   // sheetStack: o anda açık paneller (üsttekiler sonda).
@@ -1268,11 +1267,14 @@
         btn.dataset.wordId = hit.entry.id;
         btn.addEventListener('click', function (ev) {
           ev.stopPropagation();
-          if (sentenceEl && sentenceEl.getAttribute('data-tr') && !sentenceEl.classList.contains('active')) {
-            selectStorySentence(sentenceEl);
+          if (sentenceEl && sentenceEl.classList.contains('translated')) {
+            toggleStorySentence(sentenceEl);
             return;
           }
-          if (!isVerb(hit.entry)) return;
+          if (!isVerb(hit.entry)) {
+            if (sentenceEl && sentenceEl.getAttribute('data-tr')) toggleStorySentence(sentenceEl);
+            return;
+          }
           if (storyPopover && storyPopoverEntryId === hit.entry.id && btn.classList.contains('active')) {
             closeStoryPopover();
             return;
@@ -1318,43 +1320,39 @@
     return [{ fa: fa, tr: tr }];
   }
 
-  function closeStorySentenceMeanings(root) {
+  function setStorySentenceTranslated(sentenceEl, translated) {
+    if (!sentenceEl) return;
+    const faLine = $('.story-sentence-fa-inline', sentenceEl);
+    const trLine = $('.story-sentence-tr-inline', sentenceEl);
+    if (!faLine || !trLine) return;
+    sentenceEl.classList.toggle('translated', !!translated);
+    sentenceEl.setAttribute('aria-expanded', translated ? 'true' : 'false');
+    faLine.hidden = !!translated;
+    trLine.hidden = !translated;
+  }
+
+  function restoreStorySentences(root) {
     const scope = root || document;
-    $$('.story-sentence-inline.active', scope).forEach(function (node) {
-      node.classList.remove('active');
-      node.setAttribute('aria-expanded', 'false');
+    let restored = false;
+    $$('.story-sentence-inline.translated', scope).forEach(function (node) {
+      restored = true;
+      setStorySentenceTranslated(node, false);
     });
-    $$('.story-sentence-meaning', scope).forEach(function (node) {
-      node.remove();
-    });
+    return restored;
   }
 
   function clearStorySentenceSelection() {
-    if (!$('.story-sentence-inline.active')) return false;
-    closeStorySentenceMeanings(document);
-    return true;
+    return restoreStorySentences(document);
   }
 
-  function selectStorySentence(sentenceEl) {
-    if (!sentenceEl) return;
-    const tr = sentenceEl.getAttribute('data-tr') || '';
-    if (!tr) return;
-    const already = sentenceEl.classList.contains('active');
+  function toggleStorySentence(sentenceEl) {
+    if (!sentenceEl || !sentenceEl.getAttribute('data-tr')) return;
+    const willTranslate = !sentenceEl.classList.contains('translated');
     closeStoryPopover();
-    closeStorySentenceMeanings(document);
-    if (already) return;
-    sentenceEl.classList.add('active');
-    sentenceEl.setAttribute('aria-expanded', 'true');
-    const meaning = el('span', 'story-sentence-meaning', tr);
-    meaning.setAttribute('role', 'note');
-    meaning.setAttribute('dir', 'ltr');
-    meaning.addEventListener('click', function (ev) {
-      ev.stopPropagation();
-      closeStoryPopover();
-      closeStorySentenceMeanings(document);
-    });
-    if (sentenceEl.parentNode) sentenceEl.parentNode.insertBefore(meaning, sentenceEl.nextSibling);
-    if (meaning.scrollIntoView) meaning.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    restoreStorySentences(document);
+    if (!willTranslate) return;
+    setStorySentenceTranslated(sentenceEl, true);
+    if (sentenceEl.scrollIntoView) sentenceEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
 
   function openDictionaryEntry(entry) {
@@ -1414,7 +1412,7 @@
       const body = el('div', 'story-body');
       body.hidden = true;
       if (story.fa) {
-        if (story.tr) body.appendChild(el('div', 'story-hint', 'Cümleye dokun → Türkçe · Fiile tekrar dokun → anlam/favori'));
+        if (story.tr) body.appendChild(el('div', 'story-hint', 'Cümleye dokun → Türkçeye dön · Fiile dokun → anlam/favori'));
         const prose = el('p', 'story-prose');
         prose.setAttribute('dir', 'rtl');
         const pairs = alignStorySentences(story.fa, story.tr);
@@ -1424,16 +1422,25 @@
           sentence.setAttribute('aria-expanded', 'false');
           if (pair.tr) sentence.setAttribute('data-tr', pair.tr);
           else sentence.classList.add('no-tr');
-          sentence.appendChild(renderStoryFa(pair.fa, sentence));
+          const faLine = el('span', 'story-sentence-fa-inline');
+          faLine.setAttribute('dir', 'rtl');
+          faLine.appendChild(renderStoryFa(pair.fa, sentence));
+          sentence.appendChild(faLine);
+          if (pair.tr) {
+            const trLine = el('span', 'story-sentence-tr-inline', pair.tr);
+            trLine.setAttribute('dir', 'ltr');
+            trLine.hidden = true;
+            sentence.appendChild(trLine);
+          }
           sentence.addEventListener('click', function (ev) {
             ev.stopPropagation();
-            selectStorySentence(sentence);
+            toggleStorySentence(sentence);
           });
           sentence.addEventListener('keydown', function (ev) {
             if (ev.target !== sentence) return;
             if (ev.key === 'Enter' || ev.key === ' ' || ev.key === 'Spacebar') {
               ev.preventDefault();
-              selectStorySentence(sentence);
+              toggleStorySentence(sentence);
             }
           });
           prose.appendChild(sentence);
@@ -1458,7 +1465,7 @@
         const willOpen = body.hidden;
         $$('#readingList .story-body').forEach((x) => { x.hidden = true; });
         closeStoryPopover();
-        closeStorySentenceMeanings(document);
+        restoreStorySentences(document);
         $$('#readingList .story-arrow').forEach((x) => { x.textContent = '▾'; });
         $$('#readingList .story-summary').forEach((x) => x.setAttribute('aria-expanded', 'false'));
         body.hidden = !willOpen;
@@ -2337,7 +2344,6 @@
     $('#btnCloudRejectAll').disabled = true;
     $('#btnCloudDeleteFound').disabled = true;
     cloudDupMode = false;
-    cloudPronAuditMode = false;
     cloudVisibleWords = [];
     $('#cloudStatus').textContent = 'Bekleyen kelimeler yükleniyor…';
     try {
@@ -2417,7 +2423,6 @@
     const storyBar = $('#cloudStoryBar'); if (storyBar) storyBar.hidden = true;
     $('#btnCloudDeleteFound').disabled = true;
     cloudDupMode = false;
-    cloudPronAuditMode = false;
     cloudVisibleWords = [];
     $('#btnSuggestionApplyAll').disabled = true;
     $('#btnSuggestionRejectAll').disabled = true;
@@ -2516,24 +2521,14 @@
       btnDup.textContent = cloudDupMode ? 'Tüm listeyi göster' : 'Tekrarları bul';
       btnDup.classList.toggle('primary', !cloudDupMode);
     }
-    const btnPron = $('#btnCloudPronAudit');
-    if (btnPron) {
-      btnPron.textContent = cloudPronAuditMode ? 'Pron denetimini kapat' : 'Pron denetimi';
-      btnPron.classList.toggle('primary', !cloudPronAuditMode);
-    }
     const dupHint = $('#cloudDupHint');
     if (dupHint) {
-      if (cloudPronAuditMode) dupHint.textContent = 'Pron denetimi açık: ق→q, غ→ğ, خ→x eksik/şüpheli kayıtlar.';
-      else if (cloudDupMode) dupHint.textContent = 'Tekrar taraması açık. İstemediğin kaydı tek tek sil.';
+      if (cloudDupMode) dupHint.textContent = 'Tekrar taraması açık. İstemediğin kaydı tek tek sil.';
       else dupHint.textContent = '';
     }
 
     if (cloudDupMode) {
       renderCloudDuplicates(box, all);
-      return;
-    }
-    if (cloudPronAuditMode) {
-      renderCloudPronAudit(box, all);
       return;
     }
 
@@ -2588,90 +2583,6 @@
     }
   }
 
-  function fixPronForWord(fa, pron) {
-    const src = String(fa || '');
-    let p = normalizePron(src, String(pron || ''));
-    const issues = pronIssues(src, p);
-    if (!issues.length) return p;
-    // Güvenli hedefli düzeltmeler
-    if (/[\u0642]/.test(src) && !/q|Q/.test(p)) {
-      // ق için yaygın yanlış: k/g; varsa dönüştür
-      p = p.replace(/k/g, 'q').replace(/K/g, 'Q');
-      if (!/q|Q/.test(p)) p = p.replace(/g/g, 'q').replace(/G/g, 'Q');
-    }
-    if (/[\u063A]/.test(src) && !/ğ|Ğ/.test(p)) {
-      p = p.replace(/gh/gi, 'ğ');
-      if (!/ğ|Ğ/.test(p)) p = p.replace(/g/g, 'ğ').replace(/G/g, 'Ğ');
-    }
-    if (/[\u062E]/.test(src) && !/[xX]/.test(p)) {
-      p = p.replace(/kh/gi, 'x');
-      if (!/[xX]/.test(p)) p = p.replace(/h/g, 'x').replace(/H/g, 'X');
-    }
-    if (/[\u06CC\u064A\u0626]/.test(src) && /j/i.test(p)) {
-      const jCount = (p.match(/j/gi) || []).length;
-      const jimZhCount = (src.match(/[\u062C\u0698]/g) || []).length;
-      let extra = jCount - jimZhCount;
-      if (extra > 0) {
-        // Fazla j'leri sondan y'ye çevir (ج/ژ genelde korunur, yanlış yeh-j çoğunlukla sondadır)
-        let chars = p.split('');
-        for (let i = chars.length - 1; i >= 0 && extra > 0; i--) {
-          if (chars[i] === 'j') { chars[i] = 'y'; extra--; }
-          else if (chars[i] === 'J') { chars[i] = 'Y'; extra--; }
-        }
-        p = chars.join('');
-      }
-    }
-    return p;
-  }
-
-  function renderCloudPronAudit(box, all) {
-    const btnDel = $('#btnCloudDeleteFound');
-    btnDel.disabled = true;
-    cloudVisibleWords = [];
-
-    const flagged = all.filter(function (w) { return pronIssues(w.fa, w.pron).length; });
-    $('#cloudStatus').textContent = AppCloud.currentUser() + ' · ' + flagged.length + ' şüpheli pron kaydı';
-
-    if (!flagged.length) {
-      box.appendChild(el('div', 'cloud-empty', 'ق/غ/خ/ی için şüpheli pron kaydı bulunamadı.'));
-      return;
-    }
-
-    const frag = document.createDocumentFragment();
-    flagged.slice(0, 200).forEach(function (w) {
-      const row = cloudItem(w);
-      const suggested = fixPronForWord(w.fa, w.pron);
-      const canFix = suggested !== String(w.pron || '') && pronIssues(w.fa, suggested).length === 0;
-      if (canFix) row.item.appendChild(el('div', 'cw-pron', 'Öneri: ' + suggested));
-
-      const edit = el('button', 'cloud-btn', 'Düzenle');
-      edit.type = 'button';
-      edit.addEventListener('click', function () { openCloudEdit(w); });
-
-      const fix = el('button', 'cloud-btn primary', 'Düzelt');
-      fix.type = 'button';
-      fix.disabled = !canFix;
-      if (!canFix) fix.title = 'Otomatik düzeltme güvenli değil; Düzenle ile kontrol edin.';
-      fix.addEventListener('click', function () {
-        if (!canFix) { toast('Otomatik düzeltme güvenli değil; Düzenle ile kontrol edin.'); return; }
-        if (!confirm('"' + w.fa + '" pronu "' + suggested + '" olarak güncellensin mi?')) return;
-        fix.disabled = true;
-        try {
-          AppCloud.updateApproved(w.id, { fa: w.fa, tr: w.tr, pron: suggested, pos: w.pos, cat: w.cat, exFa: w.exFa, exTr: w.exTr }).then(function () {
-            toast('Pron düzeltildi');
-            syncCloud(true);
-            renderCloudWords();
-          }).catch(function (e) { fix.disabled = false; alert(e.message || 'Güncelleme hatası'); });
-        } catch (e) { fix.disabled = false; alert(e.message || 'Güncelleme hatası'); }
-      });
-
-      row.actions.append(edit, fix);
-      frag.appendChild(row.item);
-    });
-    box.appendChild(frag);
-    if (flagged.length > 200) box.appendChild(el('div', 'cloud-empty', 'İlk 200 şüpheli kayıt gösteriliyor. Düzeltildikçe liste yenilenir.'));
-  }
-
   function renderCloudDuplicates(box, all) {
     const btnDel = $('#btnCloudDeleteFound');
     btnDel.disabled = true;
@@ -2679,7 +2590,7 @@
 
     const groups = new Map();
     all.forEach(function (w) {
-      const key = normFa(w.fa) + '||' + normTr(w.tr);
+      const key = normFa(w.fa);
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(w);
     });
@@ -2689,7 +2600,7 @@
     $('#cloudStatus').textContent = AppCloud.currentUser() + ' · ' + dupGroups.length + ' tekrar grubu (' + totalDup + ' kayıt)';
 
     if (!dupGroups.length) {
-      box.appendChild(el('div', 'cloud-empty', 'Farsça + Türkçe aynı olan tekrar bulunamadı.'));
+      box.appendChild(el('div', 'cloud-empty', 'Aynı Farsça yazıma sahip tekrar bulunamadı.'));
       return;
     }
 
@@ -2697,7 +2608,7 @@
     dupGroups.slice(0, 100).forEach(function (group) {
       const wrap = el('div', 'cloud-dup-group');
       const head = el('div', 'cloud-dup-head');
-      head.appendChild(el('span', '', group[0].fa + ' — ' + group[0].tr));
+      head.appendChild(el('span', '', group[0].fa));
       head.appendChild(el('span', 'cloud-dup-count', group.length + ' kayıt'));
       wrap.appendChild(head);
 
@@ -3285,13 +3196,6 @@
     $('#cloudDeleteConfirm').addEventListener('keydown', function (e) { if (e.key === 'Enter') confirmCloudDelete(); });
     $('#btnCloudFindDup').addEventListener('click', function () {
       cloudDupMode = !cloudDupMode;
-      if (cloudDupMode) cloudPronAuditMode = false;
-      cloudShowAll = false;
-      if (cloudTab === 'words') renderCloudWords();
-    });
-    $('#btnCloudPronAudit').addEventListener('click', function () {
-      cloudPronAuditMode = !cloudPronAuditMode;
-      if (cloudPronAuditMode) cloudDupMode = false;
       cloudShowAll = false;
       if (cloudTab === 'words') renderCloudWords();
     });

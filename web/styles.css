@@ -243,23 +243,21 @@ main { flex: 1; padding: 0 16px 16px; }
   background: var(--accent-soft);
   outline: none;
 }
-.story-sentence-inline.active {
+.story-sentence-inline.translated {
   background: var(--accent-soft);
   box-shadow: inset 0 -2px 0 var(--accent);
 }
 .story-sentence-inline.no-tr { cursor: default; }
-.story-sentence-meaning {
-  display: block;
+.story-sentence-fa-inline[hidden],
+.story-sentence-tr-inline[hidden] { display: none; }
+.story-sentence-tr-inline {
   direction: ltr;
-  text-align: left;
-  margin: 3px 0 8px;
-  padding: 1px 10px;
-  border-left: 2px solid var(--accent);
-  color: var(--text);
-  font-size: .85rem;
+  unicode-bidi: isolate;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+  font-size: .95rem;
   font-weight: 600;
-  line-height: 1.55;
-  cursor: pointer;
+  line-height: 1.6;
+  color: var(--text);
 }
 .story-tr, .story-pron { line-height: 1.6; }
 .story-fa {
@@ -404,7 +402,7 @@ main { flex: 1; padding: 0 16px 16px; }
 .cloud-bulk { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
 .cloud-bulk[hidden], .cloud-search[hidden], .cloud-dup-bar[hidden] { display: none; }
 .cloud-search { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
-.cloud-dup-bar { margin-bottom: 10px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.cloud-dup-bar { margin-bottom: 10px; display: grid; grid-template-columns: 1fr; gap: 8px; }
 .cloud-dup-bar .cloud-btn { min-height: 38px; font-weight: 700; font-size: .8rem; padding: 8px 10px; }
 .update-box { border: 1px solid var(--border); background: var(--surface2); border-radius: 12px; padding: 12px; display: grid; gap: 8px; }
 .update-row { display: flex; justify-content: space-between; gap: 10px; font-size: .88rem; }
