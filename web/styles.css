@@ -132,6 +132,9 @@ main { flex: 1; padding: 0 16px 16px; }
   border-radius: 99px; padding: 7px 13px; font-size: .8rem; font-weight: 600;
 }
 .chip.active { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.dir-toggle { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.dir-toggle-icon { font-size: .92em; line-height: 1; opacity: .75; }
+.dir-toggle.active .dir-toggle-icon { opacity: 1; }
 .filter-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px; }
 .muted { color: var(--muted); }
 .small { font-size: .78rem; }

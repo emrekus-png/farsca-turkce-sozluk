@@ -46,9 +46,11 @@
             </div>
           </div>
           <div class="dir-row" id="dirRow">
-            <button class="chip active" data-dir="auto" type="button">Otomatik</button>
-            <button class="chip" data-dir="fa-tr" type="button">Farsça → Türkçe</button>
-            <button class="chip" data-dir="tr-fa" type="button">Türkçe → Farsça</button>
+            <button class="chip active" id="btnDirAuto" type="button">Otomatik</button>
+            <button class="chip dir-toggle" id="btnDirToggle" type="button" title="Arama yönünü değiştir">
+              <span class="dir-toggle-icon" aria-hidden="true">⇄</span>
+              <span id="dirToggleLabel">Farsça → Türkçe</span>
+            </button>
           </div>
           <div class="filter-row">
             <span class="muted small" id="resultInfo">Yazmaya başlayın</span>

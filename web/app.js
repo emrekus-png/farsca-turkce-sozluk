@@ -2006,7 +2006,21 @@
     root.style.setProperty('--accent-soft', 'rgba(' + rgb + ',.14)');
     applyBranding();
 
-    $$('#dirRow .chip').forEach((b) => b.classList.toggle('active', b.dataset.dir === settings.dir));
+    const dirAuto = settings.dir === 'auto';
+    const dirAutoBtn = $('#btnDirAuto');
+    const dirToggleBtn = $('#btnDirToggle');
+    const dirToggleLabel = $('#dirToggleLabel');
+    const dirCurrent = settings.dir === 'tr-fa' ? 'Türkçe → Farsça' : 'Farsça → Türkçe';
+    const dirNext = settings.dir === 'tr-fa' ? 'Farsça → Türkçe' : 'Türkçe → Farsça';
+    if (dirAutoBtn) dirAutoBtn.classList.toggle('active', dirAuto);
+    if (dirToggleBtn) {
+      dirToggleBtn.classList.toggle('active', !dirAuto);
+      dirToggleBtn.title = dirAuto
+        ? 'Arama yönü: otomatik. Dokununca ' + dirCurrent + ' yönüne geçer.'
+        : 'Arama yönü: ' + dirCurrent + '. Dokununca ' + dirNext + ' yönüne geçer.';
+      dirToggleBtn.setAttribute('aria-label', dirToggleBtn.title);
+    }
+    if (dirToggleLabel) dirToggleLabel.textContent = dirCurrent;
     $$('#quizDirRow .chip, .quiz-dirs .chip').forEach((b) => b.classList.toggle('active', b.dataset.quizDir === settings.quizDir));
     syncSettingsUI();
   }
@@ -3204,11 +3218,23 @@
       renderResults();
       input.focus();
     });
-    $$('#dirRow .chip').forEach((b) => b.addEventListener('click', () => {
-      settings.dir = b.dataset.dir;
-      commitSettings();
-      renderResults();
-    }));
+    const dirAutoBtn = $('#btnDirAuto');
+    if (dirAutoBtn) {
+      dirAutoBtn.addEventListener('click', () => {
+        if (settings.dir === 'auto') return;
+        settings.dir = 'auto';
+        commitSettings();
+        renderResults();
+      });
+    }
+    const dirToggleBtn = $('#btnDirToggle');
+    if (dirToggleBtn) {
+      dirToggleBtn.addEventListener('click', () => {
+        settings.dir = settings.dir === 'fa-tr' ? 'tr-fa' : 'fa-tr';
+        commitSettings();
+        renderResults();
+      });
+    }
 
     $('#btnSettings').addEventListener('click', () => { syncSettingsUI(); openSheet('settingsSheet'); });
     $$('[data-close]').forEach((b) => b.addEventListener('click', () => closeSheet(b.dataset.close)));
