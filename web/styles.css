@@ -160,8 +160,7 @@ main { flex: 1; padding: 0 16px 16px; }
   border-color: var(--accent);
   box-shadow: 0 0 0 2px var(--accent-soft), var(--shadow);
 }
-.card-head { display: flex; align-items: flex-start; gap: 10px; }
-.card-main { flex: 1; min-width: 0; }
+.card-main { min-width: 0; }
 .word-line { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .word-fa {
   font-family: "Noto Naskh Arabic", "Amiri", "Scheherazade New", "Times New Roman", serif;
@@ -169,16 +168,23 @@ main { flex: 1; padding: 0 16px 16px; }
 }
 .word-pron { color: var(--muted); font-size: .68rem; font-style: normal; opacity: .72; white-space: nowrap; }
 .word-tr { font-size: 1.08rem; font-weight: 650; margin-top: 1px; line-height: 1.4; }
-.meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.word-fa, .word-tr, .ex-fa, .ex-tr { overflow-wrap: anywhere; }
+.meta { display: flex; flex-wrap: wrap; gap: 6px; }
+.card-foot {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 8px; margin-top: 10px; flex-wrap: wrap;
+}
+.card-foot .meta { flex: 1 1 auto; }
 .tag { font-size: .68rem; padding: 3px 8px; border-radius: 99px; background: var(--surface-2); color: var(--muted); font-weight: 600; }
 .tag.pos { background: var(--accent-soft); color: var(--accent); }
-.card-actions { display: flex; gap: 4px; flex: 0 0 auto; }
+.card-actions { display: flex; gap: 4px; flex: 0 0 auto; margin-left: auto; }
 .mini-btn {
   width: 34px; height: 34px; border-radius: 10px; border: 1px solid var(--border);
   background: var(--surface); display: grid; place-items: center; color: var(--muted);
 }
 .mini-btn svg { width: 18px; height: 18px; }
 .mini-btn.active { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
+.mini-btn.speaking { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
 .example {
   margin-top: 10px; padding: 9px 11px; border-left: 3px solid var(--accent);
   background: var(--surface-2); border-radius: 0 10px 10px 0;
@@ -274,13 +280,15 @@ main { flex: 1; padding: 0 16px 16px; }
 .quiz-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; box-shadow: var(--shadow); margin-top: 4px; }
 .quiz-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
 .quiz-hint { margin: 0 0 14px; color: var(--muted); }
-.quiz-dirs { display: flex; gap: 6px; margin-bottom: 16px; }
+.quiz-sources { display: flex; gap: 6px; margin-bottom: 16px; flex-wrap: wrap; }
+.fav-quiz-btn { margin: 8px 0 14px; }
 .primary-btn {
   border: 0; background: var(--accent); color: var(--on-accent); border-radius: 12px;
   padding: 13px 20px; font-weight: 700;
 }
 .primary-btn.full { width: 100%; }
 .primary-btn:active { transform: scale(.98); }
+.primary-btn:disabled { opacity: .5; cursor: not-allowed; }
 .ghost-btn { border: 1px solid var(--border); background: transparent; color: var(--danger); border-radius: 12px; padding: 12px 16px; font-weight: 600; }
 .quiz-word { text-align: center; margin: 14px 0 20px; }
 .quiz-word .fa { font-family: "Noto Naskh Arabic", "Amiri", serif; font-size: 2.2rem; direction: rtl; }

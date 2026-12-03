@@ -6,7 +6,8 @@
 
 - Otomatik yön algılama: Farsça yazarsan Farsça→Türkçe, Türkçe yazarsan Türkçe→Farsça. Arama kutusunun altındaki yön düğmesiyle sabit yön seçebilir, **Otomatik** ile geri dönebilirsin.
 - Telaffuz: Farsça kelimenin yanında küçük, soluk Latin harfli okunuş; isteğe bağlı örnek cümleler
-- Favoriler, arama geçmişi, kelime kopyalama, 10 soruluk quiz
+- Favoriler, arama geçmişi, kelime kopyalama, quiz (rastgele 10 kelime veya favori listenin tamamı)
+- Kelime kartlarındaki hoparlör düğmesiyle Farsça telaffuzu dinleme (cihazın Farsça TTS sesiyle, çevrimdışı)
 - Tek tek kelime ekleme herkese açık; yeni kelimeler **onaya gönderilir**, yönetici onaylayınca herkes görür
 - Yönetici: PIN + Firebase girişiyle **onay kuyruğu**, bulut kelime düzenleme/silme ve toplu ekleme
 - İnternet olmadan da çalışır; kelimeler cihazda saklanır, bağlantı gelince bulutla senkron olur
@@ -233,6 +234,6 @@ fa-tr-sozluk/
 
 ## Bilinen notlar
 
-- Seslendirme özelliği kaldırıldı; telaffuz yazı olarak gösterilir.
+- Sesli telaffuz cihazın Farsça TTS sesiyle çalışır; Farsça ses paketi yoksa Android metin okuma ayarlarından indirilmelidir.
 - `app-debug.apk` kurulabilir bir derlemedir; Play Store için signed release gerekir.
 - Arama kutusunda telefon klavyesinin otomatik düzeltmesi açıktır. Bunun için `capacitor.config.json` içinde `android.captureInput` kapalı tutulmalı; açılırsa Android klavyesinin metin birleştirme/öneri akışı bozulabilir.

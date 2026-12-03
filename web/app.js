@@ -30,7 +30,6 @@
     examples: true,
     onlyCustom: false,
     dir: 'auto',
-    quizDir: 'fa-tr',
   };
 
   function load(key, fallback) {
@@ -801,6 +800,7 @@
     buildFaWordIndex();
     $('#footerCount').textContent = pool.length + ' kelime';
     $('#resultInfo').textContent = pool.length + ' kelime yüklendi';
+    syncQuizSources();
   }
 
   function refreshStories() {
@@ -985,6 +985,7 @@
     copy: '<svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>',
     edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5Z"/></svg>',
     suggest: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-8 8H7l-4 2 1.2-4.2A8 8 0 1 1 21 12Z"/><path d="M12 8v5"/><path d="M12 16.5h.01"/></svg>',
+    speaker: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg>',
   };
 
   function el(tag, cls, text) {
@@ -1027,7 +1028,6 @@
     const wrap = el('article', 'card');
     wrap.dataset.id = entry.id;
 
-    const head = el('div', 'card-head');
     const main = el('div', 'card-main');
 
     const line = el('div', 'word-line');
@@ -1044,19 +1044,6 @@
     if (entry.custom) meta.appendChild(el('span', 'tag', 'senin eklediğin'));
     if (submittedIds.includes(entry.id)) meta.appendChild(el('span', 'cloud-wait', 'Onay bekliyor'));
     if (suggestedIds.includes(entry.id)) meta.appendChild(el('span', 'cloud-wait', 'Önerin bekliyor'));
-    if (meta.children.length) main.appendChild(meta);
-
-    if (settings.examples && (entry.exFa || entry.exTr)) {
-      const ex = el('div', 'example');
-      if (entry.exFa) {
-        const x = el('div', 'ex-fa', entry.exFa);
-        x.setAttribute('dir', 'rtl');
-        ex.appendChild(x);
-      }
-      if (entry.exTr) ex.appendChild(el('div', 'ex-tr', entry.exTr));
-      main.appendChild(ex);
-    }
-
     const actions = el('div', 'card-actions');
 
     if (isVerb(entry)) {
@@ -1084,6 +1071,16 @@
       });
       actions.appendChild(editBtn);
     }
+
+    const speakBtn = el('button', 'mini-btn');
+    speakBtn.type = 'button';
+    speakBtn.title = 'Farsça telaffuzu dinle';
+    speakBtn.setAttribute('aria-label', 'Farsça telaffuzu dinle');
+    speakBtn.innerHTML = ICONS.speaker;
+    speakBtn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      speakFa(entry.fa, speakBtn);
+    });
 
     const favBtn = el('button', 'mini-btn' + (favorites.includes(entry.id) ? ' active' : ''));
     favBtn.type = 'button';
@@ -1115,9 +1112,24 @@
       openSuggestion(entry);
     });
 
-    actions.append(favBtn, copyBtn, suggestBtn);
-    head.append(main, actions);
-    wrap.appendChild(head);
+    actions.append(speakBtn, favBtn, copyBtn, suggestBtn);
+
+    const foot = el('div', 'card-foot');
+    foot.append(meta, actions);
+    main.appendChild(foot);
+
+    if (settings.examples && (entry.exFa || entry.exTr)) {
+      const ex = el('div', 'example');
+      if (entry.exFa) {
+        const x = el('div', 'ex-fa', entry.exFa);
+        x.setAttribute('dir', 'rtl');
+        ex.appendChild(x);
+      }
+      if (entry.exTr) ex.appendChild(el('div', 'ex-tr', entry.exTr));
+      main.appendChild(ex);
+    }
+
+    wrap.appendChild(main);
     return wrap;
   }
 
@@ -1154,8 +1166,16 @@
   function renderFavorites() {
     const box = $('#favList');
     box.innerHTML = '';
+    const list = favoriteEntries();
     $('#favCount').textContent = favorites.length;
-    if (!favorites.length) {
+    const quizBtn = $('#btnFavQuiz');
+    if (quizBtn) {
+      quizBtn.textContent = 'Bu listeyle quiz oluştur' + (list.length ? ' (' + list.length + ')' : '');
+      quizBtn.disabled = !list.length;
+      quizBtn.title = list.length ? 'Favori listenle quiz oluştur' : 'Önce favorilere kelime ekle';
+    }
+    syncQuizSources();
+    if (!list.length) {
       const e = el('div', 'empty');
       e.appendChild(el('div', 'big', '☆'));
       e.appendChild(el('div', '', 'Henüz favori yok'));
@@ -1163,11 +1183,7 @@
       box.appendChild(e);
       return;
     }
-    const byId = new Map(pool.map((e) => [e.id, e]));
-    favorites.forEach((id) => {
-      const e = byId.get(id);
-      if (e) box.appendChild(card(e));
-    });
+    list.forEach((e) => box.appendChild(card(e)));
   }
 
   function renderHistory() {
@@ -1500,21 +1516,73 @@
     if (name === 'favorites') renderFavorites();
     if (name === 'history') renderHistory();
     if (name === 'reading') renderReading();
+    if (name === 'quiz') syncQuizSources();
   }
 
   /* ============================== Quiz ============================== */
 
-  const quiz = { list: [], i: 0, score: 0, dir: 'fa-tr', answered: false };
+  const quiz = { list: [], i: 0, score: 0, dir: 'fa-tr', answered: false, source: 'random', optionPool: [] };
+  const QUIZ_SETUP_HTML = $('#quizBody') ? $('#quizBody').innerHTML : '';
+  let quizSource = 'random';
+
+  function favoriteEntries() {
+    const byId = new Map(pool.map((e) => [e.id, e]));
+    return favorites.map((id) => byId.get(id)).filter(Boolean);
+  }
+
+  function syncQuizSources() {
+    const count = favoriteEntries().length;
+    $$('.quiz-sources .chip').forEach((b) => {
+      b.classList.toggle('active', b.dataset.quizSource === quizSource);
+      if (b.dataset.quizSource === 'favorites') b.textContent = 'Favorilerim (' + count + ')';
+    });
+    const hint = $('#quizHint');
+    if (hint) {
+      hint.textContent = quizSource === 'favorites'
+        ? (count ? 'Favori listenle kendini sına (' + count + ' kelime).' : 'Önce favorilere kelime ekle.')
+        : 'Rastgele 10 kelime ile kendini sına.';
+    }
+  }
+
+  function bindQuizSetup() {
+    $$('.quiz-sources .chip').forEach((b) => b.addEventListener('click', () => {
+      quizSource = b.dataset.quizSource;
+      syncQuizSources();
+    }));
+    const start = $('#btnStartQuiz');
+    if (start) start.addEventListener('click', startQuiz);
+  }
+
+  function renderQuizSetup() {
+    const body = $('#quizBody');
+    if (!body) return;
+    body.innerHTML = QUIZ_SETUP_HTML;
+    bindQuizSetup();
+    syncQuizSources();
+    $('#quizProgress').textContent = 'Hazır';
+  }
 
   function startQuiz() {
     if (pool.length < 4) {
       toast('Quiz için en az 4 kelime gerekli');
       return;
     }
-    quiz.list = pool.slice().sort(() => Math.random() - 0.5).slice(0, 10);
+    const favEntries = favoriteEntries();
+    if (quizSource === 'favorites') {
+      if (!favEntries.length) {
+        toast('Önce favorilere kelime ekle');
+        return;
+      }
+      quiz.list = favEntries.slice().sort(() => Math.random() - 0.5);
+      quiz.optionPool = favEntries.slice();
+    } else {
+      quiz.list = pool.slice().sort(() => Math.random() - 0.5).slice(0, 10);
+      quiz.optionPool = pool;
+    }
+    quiz.source = quizSource;
     quiz.i = 0;
     quiz.score = 0;
-    quiz.dir = settings.quizDir;
+    quiz.dir = 'fa-tr';
     $('#quizBody').innerHTML = '';
     showQuestion();
   }
@@ -1524,7 +1592,7 @@
     const body = $('#quizBody');
     body.innerHTML = '';
     if (quiz.i >= quiz.list.length) {
-      $('#quizProgress').textContent = 'Tamamlandı';
+      $('#quizProgress').textContent = (quiz.source === 'favorites' ? 'Favoriler · ' : '') + 'Tamamlandı';
       const score = el('div', 'score');
       score.appendChild(el('b', '', quiz.score + '/' + quiz.list.length));
       score.appendChild(el('div', '', quiz.score === quiz.list.length ? 'Muhteşem! 🎉' : quiz.score >= quiz.list.length / 2 ? 'İyi gidiyorsun 👍' : 'Tekrar denemek ister misin?'));
@@ -1536,7 +1604,8 @@
       return;
     }
 
-    $('#quizProgress').textContent = (quiz.i + 1) + ' / ' + quiz.list.length + ' · ' + quiz.score + ' doğru';
+    $('#quizProgress').textContent = (quiz.source === 'favorites' ? 'Favoriler · ' : '') +
+      (quiz.i + 1) + ' / ' + quiz.list.length + ' · ' + quiz.score + ' doğru';
     const current = quiz.list[quiz.i];
     const answer = quiz.dir === 'fa-tr' ? current.tr : current.fa;
 
@@ -1546,9 +1615,26 @@
     word.appendChild(prompt);
     body.appendChild(word);
 
-    const wrong = pool.filter((e) => e.id !== current.id && (quiz.dir !== 'fa-tr' || e.tr !== current.tr) && (quiz.dir !== 'tr-fa' || e.fa !== current.fa));
+    const labelOf = (e) => (quiz.dir === 'fa-tr' ? e.tr : e.fa);
+    const currentLabel = labelOf(current);
+    let wrong = (quiz.source === 'favorites' ? quiz.optionPool : pool).filter(
+      (e) => e.id !== current.id && labelOf(e) !== currentLabel
+    );
+    if (wrong.length < 3) {
+      const have = new Set(wrong.map((e) => e.id));
+      wrong = wrong.concat(pool.filter(
+        (e) => e.id !== current.id && !have.has(e.id) && labelOf(e) !== currentLabel
+      ));
+    }
     const distract = wrong.filter((e) => e.cat === current.cat || e.pos === current.pos);
-    const source = distract.length >= 3 ? distract : wrong;
+    let source = distract.length >= 3 ? distract : wrong;
+    const seenLabels = new Set([currentLabel]);
+    source = source.filter((e) => {
+      const label = labelOf(e);
+      if (!label || seenLabels.has(label)) return false;
+      seenLabels.add(label);
+      return true;
+    });
     const options = [current].concat(source.sort(() => Math.random() - 0.5).slice(0, 3)).sort(() => Math.random() - 0.5);
 
     const optBox = el('div', 'quiz-options');
@@ -2021,7 +2107,7 @@
       dirToggleBtn.setAttribute('aria-label', dirToggleBtn.title);
     }
     if (dirToggleLabel) dirToggleLabel.textContent = dirCurrent;
-    $$('#quizDirRow .chip, .quiz-dirs .chip').forEach((b) => b.classList.toggle('active', b.dataset.quizDir === settings.quizDir));
+    syncQuizSources();
     syncSettingsUI();
   }
 
@@ -2094,6 +2180,209 @@
     } catch (e) {
       return null;
     }
+  }
+
+  /* ============================== Sesli telaffuz ============================== */
+
+  let speakingBtn = null;
+  let speakToken = 0;
+
+  function getTtsPlugin() {
+    try {
+      const cap = window.Capacitor;
+      if (!cap) return null;
+      const headers = cap.PluginHeaders || [];
+      const hasNative = headers.some(function (h) { return h && h.name === 'TextToSpeech'; });
+      if (!hasNative) return null; // tarayıcı önizlemesi
+      if (!cap.Plugins) cap.Plugins = {};
+      if (!cap.Plugins.TextToSpeech && typeof cap.registerPlugin === 'function') cap.registerPlugin('TextToSpeech');
+      return cap.Plugins.TextToSpeech || null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function setSpeaking(btn, on) {
+    if (on) {
+      if (speakingBtn && speakingBtn !== btn) speakingBtn.classList.remove('speaking');
+      speakingBtn = btn;
+      if (btn) btn.classList.add('speaking');
+      return;
+    }
+    if (btn) btn.classList.remove('speaking');
+    if (speakingBtn === btn) speakingBtn = null;
+  }
+
+  function stopSpeech() {
+    try {
+      if (window.speechSynthesis) window.speechSynthesis.cancel();
+    } catch (e) {}
+    const tts = getTtsPlugin();
+    if (tts && typeof tts.stop === 'function') {
+      try {
+        const p = tts.stop();
+        if (p && typeof p.catch === 'function') p.catch(function () {});
+      } catch (e) {}
+    }
+  }
+
+  function waitForWebVoices(timeout) {
+    return new Promise(function (resolve) {
+      const synth = window.speechSynthesis;
+      if (!synth || typeof synth.getVoices !== 'function') { resolve([]); return; }
+      const voices = synth.getVoices() || [];
+      if (voices.length) { resolve(voices); return; }
+      let done = false;
+      const finish = function () {
+        if (done) return;
+        done = true;
+        try { synth.removeEventListener('voiceschanged', finish); } catch (e) {}
+        resolve(synth.getVoices() || []);
+      };
+      try { synth.addEventListener('voiceschanged', finish); } catch (e) {}
+      setTimeout(finish, timeout || 800);
+    });
+  }
+
+  function findFaVoice(voices) {
+    return (voices || []).find(function (v) {
+      return v && /^fa([-_]|$)/i.test(v.lang || '');
+    }) || null;
+  }
+
+  async function speakWeb(text, token) {
+    const synth = window.speechSynthesis;
+    const Utter = window.SpeechSynthesisUtterance;
+    if (!synth || !Utter) throw new Error('unsupported');
+    const voices = await waitForWebVoices(800);
+    if (token != null && token !== speakToken) throw new Error('cancelled');
+    const voice = findFaVoice(voices);
+    if (!voice) throw new Error(voices.length ? 'no-fa-voice' : 'no-voice');
+    const u = new Utter(text);
+    u.lang = (voice && voice.lang) || 'fa-IR';
+    if (voice) u.voice = voice;
+    u.rate = 0.85;
+    u.pitch = 1;
+    u.volume = 1;
+    await new Promise(function (resolve, reject) {
+      let timer = null;
+      const finish = function (err) {
+        if (timer) clearTimeout(timer);
+        if (err) reject(err); else resolve();
+      };
+      u.onend = function () { finish(); };
+      u.onerror = function (ev) { finish(ev || new Error('speech-error')); };
+      timer = setTimeout(function () { finish(new Error('speech-timeout')); }, 8000);
+      try {
+        if (token != null && token !== speakToken) throw new Error('cancelled');
+        synth.cancel();
+        synth.speak(u);
+      } catch (e) {
+        finish(e);
+      }
+    });
+  }
+
+  function withTimeout(promise, ms) {
+    return new Promise(function (resolve, reject) {
+      let done = false;
+      const timer = setTimeout(function () {
+        if (done) return;
+        done = true;
+        reject(new Error('timeout'));
+      }, ms);
+      Promise.resolve(promise).then(function (value) {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        resolve(value);
+      }, function (err) {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        reject(err);
+      });
+    });
+  }
+
+  function isTtsInitError(err) {
+    const msg = String((err && (err.message || err.error || err)) || '').toLowerCase();
+    return msg.indexOf('initialized') !== -1 || msg.indexOf('unavailable') !== -1 || msg.indexOf('not available') !== -1;
+  }
+
+  async function speakNative(tts, text, token) {
+    const langs = ['fa-IR', 'fa'];
+    for (let attempt = 0; attempt < 4; attempt++) {
+      let sawInitError = false;
+      for (let i = 0; i < langs.length; i++) {
+        if (token !== speakToken) return false;
+        try {
+          await withTimeout(tts.speak({
+            text: text,
+            lang: langs[i],
+            rate: 0.85,
+            pitch: 1,
+            volume: 1,
+            category: 'ambient',
+            queueStrategy: 0,
+          }), 12000);
+          return true;
+        } catch (e) {
+          if (String((e && e.message) || '') === 'timeout') return false;
+          if (isTtsInitError(e)) sawInitError = true;
+        }
+      }
+      if (!sawInitError) return false; // dil desteklenmiyor
+      if (attempt < 3) {
+        await new Promise(function (resolve) { setTimeout(resolve, 300); });
+      }
+    }
+    return false;
+  }
+
+  function missingVoiceNotice(android) {
+    const tts = android ? getTtsPlugin() : null;
+    if (tts && typeof tts.openInstall === 'function') {
+      if (confirm('Farsça ses paketi bulunamadı. Android metin okuma ayarlarını açmak ister misin?')) {
+        try {
+          const p = tts.openInstall();
+          const done = function () { toast('Farsça sesini indirdikten sonra tekrar deneyin'); };
+          if (p && typeof p.then === 'function') p.then(done, function () { toast('Ayarlar açılamadı'); });
+          else done();
+        } catch (e) {
+          toast('Ayarlar açılamadı');
+        }
+      }
+      return;
+    }
+    toast('Bu cihazda Farsça telaffuz sesi bulunamadı');
+  }
+
+  async function speakFa(text, btn) {
+    const clean = String(text || '').trim();
+    if (!clean) return;
+    const token = ++speakToken;
+    stopSpeech();
+    setSpeaking(btn, true);
+
+    const tts = getTtsPlugin();
+    let spoken = false;
+
+    if (tts) {
+      spoken = await speakNative(tts, clean, token);
+      if (token !== speakToken) return;
+    }
+
+    if (!spoken) {
+      try {
+        await speakWeb(clean, token);
+        spoken = true;
+      } catch (e) {}
+    }
+
+    if (token !== speakToken) return;
+    setSpeaking(btn, false);
+    if (!spoken) missingVoiceNotice(!!tts);
   }
 
   // Android geri tuşu / Escape için tek gezinme noktası.
@@ -3453,12 +3742,17 @@
       renderHistory();
     });
 
-    $$('.quiz-dirs .chip').forEach((b) => b.addEventListener('click', () => {
-      settings.quizDir = b.dataset.quizDir;
-      commitSettings();
-    }));
-    $('#btnStartQuiz').addEventListener('click', startQuiz);
-    $('#btnNewQuiz').addEventListener('click', startQuiz);
+    bindQuizSetup();
+    $('#btnNewQuiz').addEventListener('click', renderQuizSetup);
+    $('#btnFavQuiz').addEventListener('click', () => {
+      if (!favoriteEntries().length) {
+        toast('Önce favorilere kelime ekle');
+        return;
+      }
+      quizSource = 'favorites';
+      renderQuizSetup();
+      switchTab('quiz');
+    });
 
     if (window.matchMedia) {
       window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {

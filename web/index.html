@@ -73,6 +73,7 @@
           <h2>Kaydettiğin kelimeler</h2>
           <button class="link-btn" id="btnExportFav" type="button">JSON indir</button>
         </div>
+        <button class="primary-btn full fav-quiz-btn" id="btnFavQuiz" type="button">Bu listeyle quiz oluştur</button>
         <div id="favList" class="results"></div>
       </section>
 
@@ -107,10 +108,10 @@
             <button class="link-btn" id="btnNewQuiz" type="button">Yeni quiz</button>
           </div>
           <div id="quizBody">
-            <p class="quiz-hint">Rastgele 10 kelime ile kendini sına.</p>
-            <div class="quiz-dirs">
-              <button class="chip active" data-quiz-dir="fa-tr" type="button">Farsça → Türkçe</button>
-              <button class="chip" data-quiz-dir="tr-fa" type="button">Türkçe → Farsça</button>
+            <p class="quiz-hint" id="quizHint">Rastgele 10 kelime ile kendini sına.</p>
+            <div class="quiz-sources" id="quizSources">
+              <button class="chip active" data-quiz-source="random" type="button">Rastgele</button>
+              <button class="chip" data-quiz-source="favorites" type="button">Favorilerim</button>
             </div>
             <button class="primary-btn" id="btnStartQuiz" type="button">Başla</button>
           </div>
