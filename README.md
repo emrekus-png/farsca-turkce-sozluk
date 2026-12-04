@@ -7,7 +7,7 @@
 - Otomatik yön algılama: Farsça yazarsan Farsça→Türkçe, Türkçe yazarsan Türkçe→Farsça. Arama kutusunun altındaki yön düğmesiyle sabit yön seçebilir, **Otomatik** ile geri dönebilirsin.
 - Telaffuz: Farsça kelimenin yanında küçük, soluk Latin harfli okunuş; isteğe bağlı örnek cümleler
 - Favoriler, arama geçmişi, kelime kopyalama, quiz (rastgele 10 kelime veya favori listenin tamamı)
-- Kelime kartlarındaki hoparlör düğmesiyle Farsça telaffuzu dinleme (cihazın Farsça TTS sesiyle, çevrimdışı)
+- Kelime kartlarındaki hoparlör düğmesiyle Farsça telaffuzu dinleme: gömülü 729 kelime için paketlenmiş gerçek Farsça ses (çevrimdışı); bulut/kullanıcı kelimelerinde okunuş Türkçe sesle okunur
 - Tek tek kelime ekleme herkese açık; yeni kelimeler **onaya gönderilir**, yönetici onaylayınca herkes görür
 - Yönetici: PIN + Firebase girişiyle **onay kuyruğu**, bulut kelime düzenleme/silme ve toplu ekleme
 - İnternet olmadan da çalışır; kelimeler cihazda saklanır, bağlantı gelince bulutla senkron olur
@@ -209,7 +209,20 @@ service cloud.firestore {
 - Misafir tek kelime eklemesinde aynı `fa::tr` zaten onaylıysa kelime kuyruğa alınmaz, "Bu kelime zaten sözlükte" mesajı gösterilir. Toplu eklemede bu kontrol yapılmaz; aynı anahtar üzerine yazılır.
 - Yönetici **Bulut kelimeleri** sekmesinde arama yapabilir; liste ilk 200 kelimeyle sınırlıdır ve "Daha fazla göster" ile genişletilir. Böylece 10 bin kelimede ekran donmaz. **Görünenleri seç** yalnızca o an listelenen kayıtları seçer; sayfalama değişse de işaretli kayıtlar korunur.
 
-## 5) Uygulama kimliğini değiştirme
+## 5) Telaffuz ses paketini yenileme
+
+Gömülü sözlükteki kelimelerin sesleri `web/audio/fa/` altında Opus olarak hazır bekler; APK içinde çevrimdışı çalışır. `data/dictionary.json` içine kelime ekledikten sonra sesleri yenilemek için (yalnızca geliştirici makinesinde Piper + ffmpeg gerekir):
+
+```bash
+set PIPER_BIN=C:\path\piper.exe
+set PIPER_MODEL=C:\path\fa_IR-ganji_adabi-medium.onnx
+set FFMPEG_BIN=C:\path\ffmpeg.exe
+npm run audio
+```
+
+Betik `web/audio/fa/*.opus` dosyalarını ve `web/audio-manifest.js` eşlemesini yeniden üretir. Ses paketi depoya işlendiği için CI'da Piper/ffmpeg gerekmez. Bulut ve kullanıcı kelimeleri paket dışında olduğundan okunuş (`pron`) alanı Türkçe sesle okunur; okunuş yoksa uygulama Farsça harflerden basit bir Latin okunuş üretir.
+
+## 6) Uygulama kimliğini değiştirme
 
 - `capacitor.config.json`: `appId` (Play Store için benzersiz paket adı) ve `appName`
 - `web/manifest.json`: ad ve tema renkleri
@@ -219,11 +232,14 @@ service cloud.firestore {
 
 ```
 fa-tr-sozluk/
-├── data/dictionary.json        # sözlük kaynağı (733 kelime)
+├── data/dictionary.json        # sözlük kaynağı (734 kelime)
 ├── data/stories.json           # okuma pratiği hikâyeleri (başlangıçta boş)
 ├── scripts/embed-dictionary.js # JSON -> web/dictionary.js, conjugations.js, stories.js
+├── scripts/generate-fa-audio.js # Piper + ffmpeg -> web/audio/fa + audio-manifest.js
 ├── scripts/serve.js            # yerel önizleme sunucusu
 ├── web/                        # uygulamanın kendisi (HTML/CSS/JS)
+│   ├── audio/fa/               # gömülü Farsça telaffuz sesleri (Opus)
+│   ├── audio-manifest.js       # kelime -> ses dosyası eşlemesi
 │   ├── db.js                   # Firestore katmanı, çevrimdışı önbellek, onay kuyruğu
 │   ├── firebase-config.js      # Firebase proje anahtarları (API key herkese açıktır)
 │   └── vendor/                 # yerel Firebase SDK (APK içinde, CDN yok)
@@ -234,6 +250,6 @@ fa-tr-sozluk/
 
 ## Bilinen notlar
 
-- Sesli telaffuz cihazın Farsça TTS sesiyle çalışır; Farsça ses paketi yoksa Android metin okuma ayarlarından indirilmelidir.
+- Gömülü kelimelerin telaffuzu uygulamayla gelen ses paketinden çalınır; cihazda Farsça TTS sesi gerekmez. Bulut/kullanıcı kelimeleri okunuşu Türkçe TTS ile okur, bu yüzden cihazda Türkçe ses paketi bulunmalıdır.
 - `app-debug.apk` kurulabilir bir derlemedir; Play Store için signed release gerekir.
 - Arama kutusunda telefon klavyesinin otomatik düzeltmesi açıktır. Bunun için `capacitor.config.json` içinde `android.captureInput` kapalı tutulmalı; açılırsa Android klavyesinin metin birleştirme/öneri akışı bozulabilir.

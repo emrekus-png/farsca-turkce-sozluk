@@ -1,10 +1,11 @@
 ﻿{
   "name": "fa-tr-sozluk",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "private": true,
   "description": "Farsça - Türkçe / Türkçe - Farsça çevrimdışı sözlük (Capacitor APK)",
   "scripts": {
     "dict": "node scripts/embed-dictionary.js",
+    "audio": "node scripts/generate-fa-audio.js",
     "add:android": "cap add android",
     "sync": "cap sync android",
     "serve": "node scripts/serve.js"

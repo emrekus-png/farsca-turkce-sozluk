@@ -1079,7 +1079,7 @@
     speakBtn.innerHTML = ICONS.speaker;
     speakBtn.addEventListener('click', (ev) => {
       ev.stopPropagation();
-      speakFa(entry.fa, speakBtn);
+      speakFa(entry.fa, speakBtn, entry);
     });
 
     const favBtn = el('button', 'mini-btn' + (favorites.includes(entry.id) ? ' active' : ''));
@@ -2186,6 +2186,155 @@
 
   let speakingBtn = null;
   let speakToken = 0;
+  let speechAudio = null;
+  let audioFinish = null;
+
+  // Gömülü ses paketi: data/dictionary.json -> web/audio/fa/*.ogg
+  // Arapça ye/kef ile yazılmış kopyalar da Farsça biçime çevrilip aranır.
+  function faAudioKey(text) {
+    return String(text || '')
+      .trim()
+      .replace(/\u064A/g, '\u06CC')
+      .replace(/\u0643/g, '\u06A9')
+      .replace(/\s+/g, ' ');
+  }
+
+  function audioSrcFor(text) {
+    const map = window.FA_AUDIO;
+    if (!map) return null;
+    const file = map[faAudioKey(text)];
+    return file ? 'audio/fa/' + file : null;
+  }
+
+  function stopAudio() {
+    const finish = audioFinish;
+    audioFinish = null;
+    if (speechAudio) {
+      try {
+        speechAudio.pause();
+        speechAudio.currentTime = 0;
+      } catch (e) {}
+    }
+    speechAudio = null;
+    if (finish) finish(false);
+  }
+
+  function playBundledAudio(text) {
+    return new Promise(function (resolve) {
+      const src = audioSrcFor(text);
+      if (!src) { resolve(false); return; }
+      let audio;
+      try {
+        audio = new Audio(src);
+      } catch (e) {
+        resolve(false);
+        return;
+      }
+      speechAudio = audio;
+      let settled = false;
+      const finish = function (ok) {
+        if (settled) return;
+        settled = true;
+        if (audioFinish === finish) audioFinish = null;
+        if (speechAudio === audio) speechAudio = null;
+        resolve(ok);
+      };
+      audioFinish = finish;
+      audio.onended = function () { finish(true); };
+      audio.onerror = function () { finish(false); };
+      try {
+        const p = audio.play();
+        if (p && typeof p.catch === 'function') p.catch(function () { finish(false); });
+      } catch (e) {
+        finish(false);
+      }
+    });
+  }
+
+  // Okunuşu olmayan kelimeler için basit Farsça -> Latin çeviri.
+  const FA_LATIN = {
+    'آ': 'a', 'ا': 'a', 'ب': 'b', 'پ': 'p', 'ت': 't', 'ث': 's', 'ج': 'c',
+    'چ': 'ç', 'ح': 'h', 'خ': 'h', 'د': 'd', 'ذ': 'z', 'ر': 'r', 'ز': 'z',
+    'ژ': 'j', 'س': 's', 'ش': 'ş', 'ص': 's', 'ض': 'z', 'ط': 't', 'ظ': 'z',
+    'ع': '', 'غ': 'g', 'ف': 'f', 'ق': 'k', 'ک': 'k', 'گ': 'g', 'ل': 'l',
+    'م': 'm', 'ن': 'n', 'و': 'v', 'ه': 'h', 'ی': 'i', 'ئ': 'y', 'ء': '',
+    '\u064A': 'i', '\u0643': 'k',
+  };
+
+  function latinFromFaWord(word) {
+    const chars = Array.from(word || '');
+    return chars.map(function (ch, i) {
+      // Son hecedeki ه çoğu zaman "e" okunur (خانه -> hane).
+      if (ch === 'ه') return i === chars.length - 1 ? 'e' : 'h';
+      // و kelime başında "v", içte "u" (تو -> tu, دوست -> dust).
+      if (ch === 'و') return i === 0 ? 'v' : 'u';
+      return Object.prototype.hasOwnProperty.call(FA_LATIN, ch) ? FA_LATIN[ch] : '';
+    }).join('');
+  }
+
+  // Farsça kısa ünlüler yazılmadığı için ünsüz kümelerine "e" ekle
+  // (دفترچه -> defterçe, مدرسه -> medrese).
+  function addShortVowels(word) {
+    let s = String(word || '');
+    if (!s) return s;
+    const consonants = /[bcçdfgğhjklmnpqrsştvxyz]/;
+    const vowels = 'aeıioöuüâîû';
+    if (consonants.test(s[0]) && s[1] && consonants.test(s[1])) {
+      s = s[0] + 'e' + s.slice(1);
+    }
+    let out = '';
+    let pending = 0;
+    for (const ch of s) {
+      if (vowels.indexOf(ch) !== -1) {
+        out += ch;
+        pending = 0;
+      } else if (consonants.test(ch)) {
+        pending += 1;
+        if (pending === 3) {
+          out += 'e';
+          pending = 1;
+        }
+        out += ch;
+      } else {
+        out += ch;
+        pending = 0;
+      }
+    }
+    return out;
+  }
+
+  function latinFromFa(text) {
+    return String(text || '')
+      .replace(/[\u200c\u200d]/g, '')
+      .trim()
+      .split(/\s+/)
+      .map(latinFromFaWord)
+      .map(addShortVowels)
+      .filter(Boolean)
+      .join(' ');
+  }
+
+  // Okunuşu Türkçe TTS'in rahat okuyacağı biçime çevir.
+  function toTurkishPhonetic(text) {
+    return String(text || '')
+      .replace(/[xX]/g, 'h')
+      .replace(/[qQ]/g, 'k')
+      .replace(/[ğĞ]/g, 'g')
+      .replace(/[āĀ]/g, 'a')
+      .replace(/[īĪ]/g, 'i')
+      .replace(/[ūŪ]/g, 'u')
+      .replace(/[šŠ]/g, 'ş')
+      .replace(/[čČ]/g, 'ç')
+      .replace(/[žŽ]/g, 'j')
+      .replace(/['’`]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function turkishPron(entry) {
+    const raw = entry && entry.pron ? String(entry.pron) : latinFromFa(entry && entry.fa);
+    return toTurkishPhonetic(raw);
+  }
 
   function getTtsPlugin() {
     try {
@@ -2214,6 +2363,7 @@
   }
 
   function stopSpeech() {
+    stopAudio();
     try {
       if (window.speechSynthesis) window.speechSynthesis.cancel();
     } catch (e) {}
@@ -2244,24 +2394,25 @@
     });
   }
 
-  function findFaVoice(voices) {
+  function findVoice(voices, prefix) {
     return (voices || []).find(function (v) {
-      return v && /^fa([-_]|$)/i.test(v.lang || '');
+      return v && new RegExp('^' + prefix + '([-_]|$)', 'i').test(v.lang || '');
     }) || null;
   }
 
-  async function speakWeb(text, token) {
+  async function speakWeb(text, token, langPrefix, rate) {
+    const prefix = langPrefix || 'fa';
     const synth = window.speechSynthesis;
     const Utter = window.SpeechSynthesisUtterance;
     if (!synth || !Utter) throw new Error('unsupported');
     const voices = await waitForWebVoices(800);
     if (token != null && token !== speakToken) throw new Error('cancelled');
-    const voice = findFaVoice(voices);
-    if (!voice) throw new Error(voices.length ? 'no-fa-voice' : 'no-voice');
+    const voice = findVoice(voices, prefix);
+    if (!voice) throw new Error(voices.length ? 'no-voice-lang' : 'no-voice');
     const u = new Utter(text);
-    u.lang = (voice && voice.lang) || 'fa-IR';
+    u.lang = (voice && voice.lang) || (prefix === 'tr' ? 'tr-TR' : 'fa-IR');
     if (voice) u.voice = voice;
-    u.rate = 0.85;
+    u.rate = rate || 0.85;
     u.pitch = 1;
     u.volume = 1;
     await new Promise(function (resolve, reject) {
@@ -2310,17 +2461,18 @@
     return msg.indexOf('initialized') !== -1 || msg.indexOf('unavailable') !== -1 || msg.indexOf('not available') !== -1;
   }
 
-  async function speakNative(tts, text, token) {
-    const langs = ['fa-IR', 'fa'];
+  async function speakNative(tts, text, token, langs, rate) {
+    const langList = langs || ['fa-IR', 'fa'];
+    const speakRate = rate || 0.85;
     for (let attempt = 0; attempt < 4; attempt++) {
       let sawInitError = false;
-      for (let i = 0; i < langs.length; i++) {
+      for (let i = 0; i < langList.length; i++) {
         if (token !== speakToken) return false;
         try {
           await withTimeout(tts.speak({
             text: text,
-            lang: langs[i],
-            rate: 0.85,
+            lang: langList[i],
+            rate: speakRate,
             pitch: 1,
             volume: 1,
             category: 'ambient',
@@ -2343,10 +2495,10 @@
   function missingVoiceNotice(android) {
     const tts = android ? getTtsPlugin() : null;
     if (tts && typeof tts.openInstall === 'function') {
-      if (confirm('Farsça ses paketi bulunamadı. Android metin okuma ayarlarını açmak ister misin?')) {
+      if (confirm('Telaffuz sesi çalınamadı. Android metin okuma ayarlarını açmak ister misin?')) {
         try {
           const p = tts.openInstall();
-          const done = function () { toast('Farsça sesini indirdikten sonra tekrar deneyin'); };
+          const done = function () { toast('Ses ayarlarını kontrol edip tekrar deneyin'); };
           if (p && typeof p.then === 'function') p.then(done, function () { toast('Ayarlar açılamadı'); });
           else done();
         } catch (e) {
@@ -2355,24 +2507,50 @@
       }
       return;
     }
-    toast('Bu cihazda Farsça telaffuz sesi bulunamadı');
+    toast('Bu cihazda telaffuz sesi bulunamadı');
   }
 
-  async function speakFa(text, btn) {
+  async function speakTurkish(text, token) {
+    const tts = getTtsPlugin();
+    if (tts) {
+      const ok = await speakNative(tts, text, token, ['tr-TR', 'tr'], 0.92);
+      if (token !== speakToken) return false;
+      if (ok) return true;
+    }
+    try {
+      await speakWeb(text, token, 'tr', 0.92);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  async function speakFa(text, btn, entry) {
     const clean = String(text || '').trim();
     if (!clean) return;
     const token = ++speakToken;
     stopSpeech();
     setSpeaking(btn, true);
 
-    const tts = getTtsPlugin();
-    let spoken = false;
+    // 1) Gömülü gerçek Farsça ses paketi (çevrimdışı).
+    let spoken = await playBundledAudio(clean);
+    if (token !== speakToken) return;
 
-    if (tts) {
+    // 2) Cloud/kullanıcı kelimesi: okunuşu Türkçe sesle oku.
+    if (!spoken && entry) {
+      const latin = turkishPron(entry);
+      if (latin) spoken = await speakTurkish(latin, token);
+      if (token !== speakToken) return;
+    }
+
+    // 3) Cihazda Farsça TTS varsa dene.
+    const tts = getTtsPlugin();
+    if (!spoken && tts) {
       spoken = await speakNative(tts, clean, token);
       if (token !== speakToken) return;
     }
 
+    // 4) Tarayıcı Farsça sesi.
     if (!spoken) {
       try {
         await speakWeb(clean, token);
