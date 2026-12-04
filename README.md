@@ -94,7 +94,7 @@ GitHub'a push ettiğinde bu adım otomatik çalışır.
 2. Uygulamada üstteki **başlığa basılı tut** (yaklaşık 1 saniye) → PIN gir (varsayılan: `1234`) → **Firebase e-posta/şifre** ile giriş yap.
 3. Üstteki **Bulut yönetimi** bağlantısından:
    - **Onay kuyruğu**: kullanıcıların gönderdiği kelimeleri **Onayla** / **Reddet**.
-   - **Bulut kelimeleri**: onaylı kelimeleri **Düzenle** / **Sil**. Kelime satırlarındaki kutularla birden fazla kayıt seçilip **Seçilenleri sil** ile tek seferde silinebilir; **Görünenleri seç** o an listelenen kayıtları işaretler. **Tekrarları bul**, aynı Farsça yazıma sahip kayıtları—Türkçe çevirileri farklı olsa bile—tek grupta listeler; burada da çoklu seçim yapılabilir. Silme kararını admin verir.
+   - **Bulut kelimeleri**: onaylı kelimeleri **Düzenle** / **Sil**. Düzenlemede Farsça veya Türkçe değişirse eski kayıt otomatik silinip yenisi yazılır; aynı kelime çift kayıt olarak kalmaz. Kelime satırlarındaki kutularla birden fazla kayıt seçilip **Seçilenleri sil** ile tek seferde silinebilir; **Görünenleri seç** o an listelenen kayıtları işaretler. **Tekrarları bul**, aynı Farsça yazıma sahip kayıtları—Türkçe çevirileri farklı olsa bile—tek grupta listeler; burada da çoklu seçim yapılabilir. Silme kararını admin verir.
    - **Toplu ekle**: girdiğin kelimeler doğrudan onaylı olarak buluta yazılır (tek kelime ekleme de yöneticiyken doğrudan onaylıya gider).
    - **Senkronize et**: buluttaki onaylı kelimeleri cihaza çeker.
 4. “Toplu ekle” ve “Bulut yönetimi” bağlantıları giriş yapmadan görünmez.
@@ -111,10 +111,12 @@ JSON/CSV de desteklenir; her satır yine ayrı bir kelime olur:
 CSV örneği (ilk satır başlık):
 
 ```csv
-fa,tr,pron,pos,cat
-کتاب,kitap,ketab,isim,eğitim
-دوست,arkadaş,dost,isim,duygu
+fa,tr,pron,pos,cat,exFa,exTr
+کتاب,kitap,ketab,isim,eğitim,من کتاب می‌خوانم.,Ben kitap okuyorum.
+دوست,arkadaş,dost,isim,duygu,,
 ```
+
+Başlık satırı esnektir; `farsça/türkçe/telaffuz` gibi Türkçe adlar da kullanılabilir. Örnek cümle sütunları için `exFa/exTr`, `örnek_fa/örnek_tr` veya `example_fa/example_tr` adları kabul edilir. Başlık satırı yoksa sıra şöyledir: `fa,tr,pron,pos,cat,exFa,exTr`; örnek cümleler son iki sütundadır.
 
 ### Fiil çekimleri
 

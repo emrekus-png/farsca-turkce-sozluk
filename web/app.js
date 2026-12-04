@@ -61,6 +61,7 @@
   let cloudAuthed = false;
   let cloudTab = 'queue';
   let editingCloudId = null;
+  let editingCloudCat = '';
   let editingLocal = null;
   let editingSuggestion = null;
   let pendingCloud = [];
@@ -1707,17 +1708,31 @@
       pron: get('pron', 'telaffuz', 'pronunciation'),
       pos: get('pos', 'tür', 'part of speech'),
       cat: get('cat', 'kategori', 'category'),
-      exFa: get('exFa', 'örnek_fa', 'example_fa'),
-      exTr: get('exTr', 'örnek_tr', 'example_tr'),
+      exFa: get('exFa', 'exfa', 'örnek_fa', 'ornek_fa', 'example_fa'),
+      exTr: get('exTr', 'extr', 'örnek_tr', 'ornek_tr', 'example_tr'),
       custom: true,
     };
   }
 
+  // CSV başlıklarını tek bir kanonik ada çevir. normTr() küçük harfe indirdiği
+  // için exFa/exTr gibi camelCase alanlar aksi hâlde kayboluyordu.
+  const IMPORT_HEADER_KEYS = {
+    fa: 'fa', farsca: 'fa', persian: 'fa', word_fa: 'fa', word: 'fa',
+    tr: 'tr', turkce: 'tr', turkish: 'tr', translation: 'tr', meaning: 'tr', word_tr: 'tr',
+    pron: 'pron', telaffuz: 'pron', pronunciation: 'pron',
+    pos: 'pos', tur: 'pos', 'part of speech': 'pos',
+    cat: 'cat', kategori: 'cat', category: 'cat',
+    exfa: 'exFa', ornek_fa: 'exFa', example_fa: 'exFa',
+    extr: 'exTr', ornek_tr: 'exTr', example_tr: 'exTr',
+    id: 'id',
+  };
+
   function csvBlockToItems(lines) {
     const rows = parseCSV(lines.join('\n'));
     if (!rows.length) return [];
-    const head = rows[0].map((x) => normTr(x));
+    const head = rows[0].map((x) => IMPORT_HEADER_KEYS[normTr(x)] || normTr(x));
     const hasHeader = head.includes('fa') && (head.includes('tr') || head.includes('meaning'));
+    if (hasHeader) lastImportHeaderRows += 1;
     const keys = hasHeader ? head : ['fa', 'tr', 'pron', 'pos', 'cat', 'exFa', 'exTr'];
     return (hasHeader ? rows.slice(1) : rows).map((cells) => {
       const o = {};
@@ -1727,6 +1742,7 @@
   }
 
   let lastImportSkipped = 0;
+  let lastImportHeaderRows = 0;
 
   function trHints() {
     const map = new Map();
@@ -1771,6 +1787,7 @@
   function parseImport(text) {
     const t = String(text || '').trim();
     lastImportSkipped = 0;
+    lastImportHeaderRows = 0;
     if (!t) return [];
     const rawLines = t.split(/\r?\n/).filter((x) => x.trim()).length;
     let items;
@@ -1807,7 +1824,7 @@
     }
     // Her satır kendi kimliğiyle ayrı bir kelime olur; aramada tek tek çıkar.
     const prepared = items.map(normalizeImported).filter(Boolean).map(prepare);
-    if (t[0] !== '[' && t[0] !== '{') lastImportSkipped = Math.max(0, rawLines - prepared.length);
+    if (t[0] !== '[' && t[0] !== '{') lastImportSkipped = Math.max(0, rawLines - lastImportHeaderRows - prepared.length);
     return prepared;
   }
 
@@ -1865,13 +1882,28 @@
     $('#addOneMsg').textContent = '';
   }
 
+  // Düzenlenen kelimenin buluttaki gerçek belge kimliğini bul.
+  // Gömülü/kullanıcı kelimesi aynı anahtarla bulutta da olabilir.
+  function cloudDocIdFor(entry) {
+    if (!entry) return '';
+    if (entry.docId) return entry.docId;
+    const key = seedKey(entry);
+    const hit = (approvedCloud || []).find(function (x) { return seedKey(x) === key; });
+    if (hit) return hit.docId || hit.id || '';
+    if (!entry.seed && !entry.custom) return entry.id || '';
+    // Önbellekte yoksa eski fa::tr belgesini yine de temizlemeyi dene.
+    // Yoksa Firestore'da silme işlemi zararsızdır.
+    return String(entry.fa || '') + '::' + String(entry.tr || '');
+  }
+
   function openWordEdit(entry) {
     if (!(isAdmin && cloudAuthed)) { toast('Düzeltme sadece yönetici içindir'); return; }
     editingLocal = {
       id: entry.id,
+      docId: cloudDocIdFor(entry),
       seed: !!entry.seed,
       seedKey: entry._seedKey || seedKey(entry),
-      original: { fa: entry.fa, tr: entry.tr, pron: entry.pron, pos: entry.pos, exFa: entry.exFa, exTr: entry.exTr }
+      original: { fa: entry.fa, tr: entry.tr, pron: entry.pron, pos: entry.pos, cat: entry.cat, exFa: entry.exFa, exTr: entry.exTr }
     };
     $('#addSheet .sheet-head h2').textContent = entry.seed ? 'Gömülü kelimeyi düzelt' : 'Kelimeyi düzenle';
     $('#btnAddOne').textContent = 'Kaydet';
@@ -1972,9 +2004,10 @@
     }
     const pron = normalizePron(fa, $('#newPron').value.trim());
     const pos = $('#newPos').value.trim();
+    const cat = editingLocal ? (editingLocal.original.cat || '') : '';
     const exFa = $('#newExFa').value.trim();
     const exTr = $('#newExTr').value.trim();
-    const entry = prepare({ fa, tr, pron, pos, exFa, exTr, custom: true });
+    const entry = prepare({ fa, tr, pron, pos, cat, exFa, exTr, custom: true });
     const clearForm = function () {
       resetAddSheet();
       $('#newFa').focus();
@@ -1987,9 +2020,28 @@
       const oldKey = normFa(editingLocal.original.fa) + '|' + normTr(editingLocal.original.tr);
       const newKey = normFa(fa) + '|' + normTr(tr);
 
-      const applyLocalOverride = function (msg) {
+      // Aynı Farsça-Türkçe çiftine dönüştürmek yeni bir kopya üretmesin.
+      if (newKey !== oldKey) {
+        const clash = pool.find(function (x) {
+          return x.id !== editingLocal.id && normFa(x.fa) === normFa(fa) && normTr(x.tr) === normTr(tr);
+        });
+        if (clash) {
+          $('#addOneMsg').textContent = 'Bu Farsça-Türkçe çifti zaten var: ' + fa + ' — ' + tr;
+          return;
+        }
+      }
+
+      const applyLocalOverride = function (msg, res) {
+        if (res && res.id) entry.id = res.id;
         // Eski custom override'ı temizle (fa/tr değiştiyse)
         custom = custom.filter(function (x) { return !(normFa(x.fa) + '|' + normTr(x.tr) === oldKey && x.id !== entry.id); });
+        // Eski bulut kaydını yerel listeden hemen düşür; senkronizasyon gelene kadar çift görünmesin.
+        approvedCloud = (approvedCloud || []).filter(function (x) {
+          const xid = x.docId || x.id;
+          if (res && res.oldId && xid === res.oldId) return false;
+          return !(normFa(x.fa) + '|' + normTr(x.tr) === oldKey);
+        });
+        save(KEYS.cloud, approvedCloud);
         // favori/geçmiş id taşınması
         if (oldId !== entry.id) {
           favorites = favorites.map(function (id) { return id === oldId ? entry.id : id; });
@@ -2013,9 +2065,10 @@
         return;
       }
       $('#addOneMsg').textContent = 'Buluta yazılıyor…';
+      const data = { fa: fa, tr: tr, pron: pron, pos: pos, cat: cat, exFa: exFa, exTr: exTr };
       try {
-        AppCloud.upsertApproved([{ fa: fa, tr: tr, pron: pron, pos: pos, cat: '', exFa: exFa, exTr: exTr }]).then(function () {
-          applyLocalOverride(wasSeed ? 'Gömülü kelime düzeltildi ve buluta yazıldı.' : 'Kelime güncellendi.');
+        AppCloud.replaceApproved(editingLocal.docId || '', data).then(function (res) {
+          applyLocalOverride(wasSeed ? 'Gömülü kelime düzeltildi ve buluta yazıldı.' : 'Kelime güncellendi.', res);
           toast(wasSeed ? 'Gömülü kelime düzeltildi' : 'Kelime güncellendi');
           syncCloud(true);
         }).catch(function (e) { $('#addOneMsg').textContent = e.message || 'Bulut hatası'; });
@@ -3407,6 +3460,7 @@
 
   function openCloudEdit(w) {
     editingCloudId = w.id;
+    editingCloudCat = w.cat || '';
     $('#cloudEditFa').value = w.fa || '';
     $('#cloudEditTr').value = w.tr || '';
     $('#cloudEditPron').value = w.pron || '';
@@ -3422,21 +3476,40 @@
     const fa = $('#cloudEditFa').value.trim();
     const tr = $('#cloudEditTr').value.trim();
     if (!fa || !tr) { $('#cloudEditMsg').textContent = 'Farsça ve Türkçe gerekli.'; return; }
+    const clash = (approvedCloud || []).find(function (x) {
+      return x.id !== editingCloudId && normFa(x.fa) === normFa(fa) && normTr(x.tr) === normTr(tr);
+    });
+    if (clash) {
+      $('#cloudEditMsg').textContent = 'Bu Farsça-Türkçe çifti zaten var: ' + fa + ' — ' + tr;
+      return;
+    }
     const data = {
       fa: fa, tr: tr,
       pron: normalizePron(fa, $('#cloudEditPron').value.trim()),
       pos: $('#cloudEditPos').value.trim(),
-      cat: '',
+      cat: editingCloudCat,
       exFa: $('#cloudEditExFa').value.trim(),
       exTr: $('#cloudEditExTr').value.trim(),
     };
     $('#cloudEditMsg').textContent = 'Kaydediliyor…';
     try {
-      AppCloud.updateApproved(editingCloudId, data).then(function () {
+      AppCloud.replaceApproved(editingCloudId, data).then(function (res) {
+        // Eski belgeyi yerel listeden düşür, yeni hâli hemen göster.
+        approvedCloud = (approvedCloud || []).filter(function (x) {
+          const xid = x.docId || x.id;
+          return xid !== editingCloudId && xid !== res.id;
+        });
+        approvedCloud.push(Object.assign({}, data, {
+          id: res.id, docId: res.id, wordId: data.fa + '::' + data.tr,
+        }));
+        save(KEYS.cloud, approvedCloud);
+        refreshPool();
+        renderResults();
+        renderFavorites();
         $('#cloudEditMsg').textContent = '';
         closeSheet('cloudEditSheet');
         toast('Güncellendi');
-        syncCloud();
+        syncCloud(true);
         openCloudAdmin();
       }).catch(function (e) { $('#cloudEditMsg').textContent = e.message || 'Hata'; });
     } catch (e) { $('#cloudEditMsg').textContent = e.message || 'Hata'; }

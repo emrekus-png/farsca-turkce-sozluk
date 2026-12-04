@@ -517,6 +517,25 @@
     })).then(bumpRevision);
   }
 
+  // Düzenlemede fa/tr değişince belge kimliği de değişir.
+  // Eski belgeyi silip yenisini tek batch'te yazar; böylece çift kayıt oluşmaz.
+  function replaceApproved(oldId, data) {
+    ensure();
+    if (!admin) return Promise.reject(new Error('Bu hesap yönetici değil'));
+    const w = clean(data);
+    if (!w.fa || !w.tr) return Promise.reject(new Error('Farsça ve Türkçe gerekli'));
+    const oldDoc = oldId ? docId(String(oldId)) : '';
+    const newDoc = docId(w);
+    const batch = store.batch();
+    if (oldDoc && oldDoc !== newDoc) batch.delete(store.collection('words').doc(oldDoc));
+    batch.set(store.collection('words').doc(newDoc), Object.assign({}, w, {
+      updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+    }));
+    return batch.commit().then(bumpRevision).then(function () {
+      return { id: newDoc, oldId: oldDoc, moved: !!oldDoc && oldDoc !== newDoc };
+    });
+  }
+
   function deleteApproved(id) {
     ensure();
     if (!admin) return Promise.reject(new Error('Bu hesap yönetici değil'));
@@ -603,6 +622,7 @@
     rejectMany: rejectMany,
     upsertApproved: upsertApproved,
     updateApproved: updateApproved,
+    replaceApproved: replaceApproved,
     deleteApproved: deleteApproved,
     deleteApprovedMany: deleteApprovedMany,
     exportAllCloud: exportAllCloud,
