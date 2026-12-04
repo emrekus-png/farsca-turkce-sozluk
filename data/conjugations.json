@@ -1033,5 +1033,107 @@
                                              "tr":  ""
                                          }
                                      ]
-                      }
+                      },
+    "impersonalCompounds": [
+        {
+            "infinitive": "حوصله سر رفتن",
+            "noun": "حوصله",
+            "verb": "سر رفتن",
+            "tr": {
+                "past": ["canım sıkıldı", "canın sıkıldı", "canı sıkıldı", "canımız sıkıldı", "canınız sıkıldı", "canları sıkıldı"],
+                "pres": ["canım sıkılıyor", "canın sıkılıyor", "canı sıkılıyor", "canımız sıkılıyor", "canınız sıkılıyor", "canları sıkılıyor"],
+                "fut": ["canım sıkılacak", "canın sıkılacak", "canı sıkılacak", "canımız sıkılacak", "canınız sıkılacak", "canları sıkılacak"]
+            }
+        },
+        {
+            "infinitive": "لج گرفتن",
+            "noun": "لج",
+            "verb": "گرفتن",
+            "tr": {
+                "past": ["inadım tuttu", "inadın tuttu", "inadı tuttu", "inadımız tuttu", "inadınız tuttu", "inatları tuttu"],
+                "pres": ["inadım tutuyor", "inadın tutuyor", "inadı tutuyor", "inadımız tutuyor", "inadınız tutuyor", "inatları tutuyor"],
+                "fut": ["inadım tutacak", "inadın tutacak", "inadı tutacak", "inadımız tutacak", "inadınız tutacak", "inatları tutacak"]
+            }
+        },
+        {
+            "infinitive": "خنده گرفتن",
+            "noun": "خنده",
+            "verb": "گرفتن",
+            "tr": {
+                "past": ["gülmem tuttu", "gülmen tuttu", "gülmesi tuttu", "gülmemiz tuttu", "gülmeniz tuttu", "gülmeleri tuttu"],
+                "pres": ["gülmem tutuyor", "gülmen tutuyor", "gülmesi tutuyor", "gülmemiz tutuyor", "gülmeniz tutuyor", "gülmeleri tutuyor"],
+                "fut": ["gülmem tutacak", "gülmen tutacak", "gülmesi tutacak", "gülmemiz tutacak", "gülmeniz tutacak", "gülmeleri tutacak"]
+            }
+        },
+        {
+            "infinitive": "گریه گرفتن",
+            "noun": "گریه",
+            "verb": "گرفتن",
+            "tr": {
+                "past": ["ağlamam tuttu", "ağlaman tuttu", "ağlaması tuttu", "ağlamamız tuttu", "ağlamanız tuttu", "ağlamaları tuttu"],
+                "pres": ["ağlamam tutuyor", "ağlaman tutuyor", "ağlaması tutuyor", "ağlamamız tutuyor", "ağlamanız tutuyor", "ağlamaları tutuyor"],
+                "fut": ["ağlamam tutacak", "ağlaman tutacak", "ağlaması tutacak", "ağlamamız tutacak", "ağlamanız tutacak", "ağlamaları tutacak"]
+            }
+        },
+        {
+            "infinitive": "شرم آمدن",
+            "noun": "شرم",
+            "verb": "آمدن",
+            "tr": {
+                "past": ["utandım", "utandın", "utandı", "utandık", "utandınız", "utandılar"],
+                "pres": ["utanıyorum", "utanıyorsun", "utanıyor", "utanıyoruz", "utanıyorsunuz", "utanıyorlar"],
+                "fut": ["utanacağım", "utanacaksın", "utanacak", "utanacağız", "utanacaksınız", "utanacaklar"]
+            }
+        },
+        {
+            "infinitive": "خواب آمدن",
+            "noun": "خواب",
+            "verb": "آمدن",
+            "tr": {
+                "past": ["uykum geldi", "uykun geldi", "uykusu geldi", "uykumuz geldi", "uykunuz geldi", "uykuları geldi"],
+                "pres": ["uykum geliyor", "uykun geliyor", "uykusu geliyor", "uykumuz geliyor", "uykunuz geliyor", "uykuları geliyor"],
+                "fut": ["uykum gelecek", "uykun gelecek", "uykusu gelecek", "uykumuz gelecek", "uykunuz gelecek", "uykuları gelecek"]
+            }
+        },
+        {
+            "infinitive": "خواب بردن",
+            "noun": "خواب",
+            "verb": "بردن",
+            "tr": {
+                "past": ["uyuyakaldım", "uyuyakaldın", "uyuyakaldı", "uyuyakaldık", "uyuyakaldınız", "uyuyakaldılar"],
+                "pres": ["uyuyakalıyorum", "uyuyakalıyorsun", "uyuyakalıyor", "uyuyakalıyoruz", "uyuyakalıyorsunuz", "uyuyakalıyorlar"],
+                "fut": ["uyuyakalacağım", "uyuyakalacaksın", "uyuyakalacak", "uyuyakalacağız", "uyuyakalacaksınız", "uyuyakalacaklar"]
+            }
+        },
+        {
+            "infinitive": "درد گرفتن",
+            "noun": "درد",
+            "verb": "گرفتن",
+            "tr": {
+                "past": ["ağrım tuttu", "ağrın tuttu", "ağrısı tuttu", "ağrımız tuttu", "ağrınız tuttu", "ağrıları tuttu"],
+                "pres": ["ağrım tutuyor", "ağrın tutuyor", "ağrısı tutuyor", "ağrımız tutuyor", "ağrınız tutuyor", "ağrıları tutuyor"],
+                "fut": ["ağrım tutacak", "ağrın tutacak", "ağrısı tutacak", "ağrımız tutacak", "ağrınız tutacak", "ağrıları tutacak"]
+            }
+        },
+        {
+            "infinitive": "یاد آمدن",
+            "noun": "یاد",
+            "verb": "آمدن",
+            "tr": {
+                "past": ["aklıma geldi", "aklına geldi", "aklına geldi", "aklımıza geldi", "aklınıza geldi", "akıllarına geldi"],
+                "pres": ["aklıma geliyor", "aklına geliyor", "aklına geliyor", "aklımıza geliyor", "aklınıza geliyor", "akıllarına geliyor"],
+                "fut": ["aklıma gelecek", "aklına gelecek", "aklına gelecek", "aklımıza gelecek", "aklınıza gelecek", "akıllarına gelecek"]
+            }
+        },
+        {
+            "infinitive": "باور شدن",
+            "noun": "باور",
+            "verb": "شدن",
+            "tr": {
+                "past": ["inandım", "inandın", "inandı", "inandık", "inandınız", "inandılar"],
+                "pres": ["inanıyorum", "inanıyorsun", "inanıyor", "inanıyoruz", "inanıyorsunuz", "inanıyorlar"],
+                "fut": ["inanacağım", "inanacaksın", "inanacak", "inanacağız", "inanacaksınız", "inanacaklar"]
+            }
+        }
+    ]
 }

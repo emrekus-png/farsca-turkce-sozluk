@@ -304,6 +304,10 @@
   const COP_KEYS = new Set((C_COPULA.keys || []).map(normFa));
   const NO_IMP = new Set((CONJ.noImperative || []).map(normFa));
   const NO_PRES_POS = new Set((CONJ.noPresentPosParticle || []).map(normFa));
+  // Gayrişahsi bileşik fiiller: kişi eki isme bitişir, ana fiil 3. tekil kalır.
+  const C_IMPERSONAL = new Map(
+    (CONJ.impersonalCompounds || []).map((x) => [normFa(x.infinitive), x])
+  );
   const P = CONJ.particles || {};
   const POS_PARTICLE = P.pos || 'می';
   const P_WANT = P.want || ['خواهم', 'خواهی', 'خواهد', 'خواهیم', 'خواهید', 'خواهند'];
@@ -546,6 +550,68 @@
     return s && !/^(be|bi|ba|bâ)/i.test(s) ? 'be' + s : s;
   }
 
+  const IMP_POSSESSIVES = ['م', 'ت', 'ش', 'مان', 'تان', 'شان'];
+
+  // İsim sesli harf (özellikle ه) ile bitiyorsa نیم‌فاصله ve tekillerde elif eklenir:
+  // حوصله‌ام، حوصله‌مان / لجم، لجمان
+  function impersonalNounForm(noun, index) {
+    const n = String(noun || '');
+    const suffix = IMP_POSSESSIVES[index] || '';
+    if (!n || !suffix) return n;
+    if (/ه$/.test(n)) return n + '\u200c' + (index < 3 ? 'ا' : '') + suffix;
+    return n + suffix;
+  }
+
+  // Ana fiilin yalnızca 3. tekil şimdiki zamanı: می‌رود، می‌آید، می‌شود...
+  function impersonalPresentThird(now) {
+    const root = String(now || '');
+    if (!root) return '';
+    return (/[\u0622]$/.test(root) ? root + '\u06CC' : root) + 'د';
+  }
+
+  function buildImpersonalConj(entry, def) {
+    const verbSplit = splitWord(def.verb);
+    const pronSplit = splitWord(entry.pron);
+    const s = stemOf(verbSplit.last, pronSplit.last, !!verbSplit.prefix);
+    const pfx = verbSplit.prefix ? verbSplit.prefix + ' ' : '';
+    const nowThird = POS_PARTICLE + '\u200c' + impersonalPresentThird(s.now);
+    const pastThird = pfx + s.past;
+    const presThird = pfx + nowThird;
+    const futThird = pfx + P_WANT[2] + ' ' + s.past;
+
+    const nouns = IMP_POSSESSIVES.map(function (_, i) { return impersonalNounForm(def.noun, i); });
+    const pastFa = nouns.map(function (n) { return n + ' ' + pastThird; });
+    const presFa = nouns.map(function (n) { return n + ' ' + presThird; });
+    const futFa = nouns.map(function (n) { return n + ' ' + futThird; });
+
+    // Türkçe: şahıs, isimdeki iyelik ekiyle değişir; fiil 3. tekil kalır.
+    // Tablo varsa doğrudan kullan, yoksa mevcut üreticiye geri düş.
+    const tr = trForms(entry.tr);
+    const pfxTr = tr.prefix ? tr.prefix + ' ' : '';
+    const trTable = def.tr || {};
+    const trPast = Array.isArray(trTable.past) && trTable.past.length === 6
+      ? trTable.past : trPersons(tr.forms.past, 'past', pfxTr);
+    const trPres = Array.isArray(trTable.pres) && trTable.pres.length === 6
+      ? trTable.pres : trPersons(tr.forms.pres, 'pres', pfxTr);
+    const trFut = Array.isArray(trTable.fut) && trTable.fut.length === 6
+      ? trTable.fut : trPersons(tr.forms.fut, 'fut', pfxTr);
+
+    const rows = function (fa, trs) {
+      return fa.map(function (x, i) { return { fa: x, pron: '', tr: trs[i] || '' }; });
+    };
+
+    return {
+      title: entry.fa,
+      note: 'Gayrişahsi bileşik fiil: iyelik eki isme eklenir; ana fiil 3. tekil kalır, emir kipi yoktur.',
+      tenses: {
+        past: rows(pastFa, trPast),
+        pres: rows(presFa, trPres),
+        fut: rows(futFa, trFut),
+        imp: [],
+      },
+    };
+  }
+
   function conjugateFull(entry) {
     const faKey = canonicalFa(entry.fa);
     if (COP_KEYS.has(faKey)) {
@@ -560,6 +626,9 @@
         },
       };
     }
+
+    const impersonal = C_IMPERSONAL.get(normFa(entry.fa));
+    if (impersonal) return buildImpersonalConj(entry, impersonal);
 
     const faSplit = splitWord(entry.fa);
     const pronSplit = splitWord(entry.pron);
@@ -754,6 +823,8 @@
           if (row && row.fa) addFaFormIndex(row.fa, e, tk);
         });
       });
+      // Gayrişahsi bileşik fiillerde yanlış şahıs varyantları indekslenmesin.
+      if (C_IMPERSONAL.has(normFa(e.fa))) return;
       // Common present variants: رویم/روم, شویم/شوم, می‌آیم already ok
       const faSplit = splitWord(e.fa);
       const pronSplit = splitWord(e.pron);
