@@ -1,13 +1,13 @@
 # Farsça ↔ Türkçe Sözlük (APK)
 
-Çevrimdışı çalışan, çift yönlü, kişiselleştirilebilir sözlük uygulaması. 733 kelimelik gömülü sözlükle gelir; kendi kelime listeni JSON/CSV olarak içe aktarabilirsin.
+Çevrimdışı çalışan, çift yönlü, kişiselleştirilebilir sözlük uygulaması. 734 kelimelik gömülü sözlükle gelir; kendi kelime listeni JSON/CSV olarak içe aktarabilirsin.
 
 ## Özellikler
 
 - Otomatik yön algılama: Farsça yazarsan Farsça→Türkçe, Türkçe yazarsan Türkçe→Farsça. Arama kutusunun altındaki yön düğmesiyle sabit yön seçebilir, **Otomatik** ile geri dönebilirsin.
 - Telaffuz: Farsça kelimenin yanında küçük, soluk Latin harfli okunuş; isteğe bağlı örnek cümleler
 - Favoriler, arama geçmişi, kelime kopyalama, quiz (rastgele 10 kelime veya favori listenin tamamı)
-- Kelime kartlarındaki hoparlör düğmesiyle Farsça telaffuzu dinleme: gömülü 729 kelime için paketlenmiş gerçek Farsça ses (çevrimdışı); bulut/kullanıcı kelimelerinde okunuş Türkçe sesle okunur
+- Kelime kartlarındaki hoparlör düğmesiyle Farsça telaffuzu dinleme: gömülü sözlük ve onaylı bulut kelimeleri için paketlenmiş Ganji Adabi sesi (çevrimdışı); yalnızca kullanıcı kelimelerinde okunuş Türkçe sesle okunur
 - Tek tek kelime ekleme herkese açık; yeni kelimeler **onaya gönderilir**, yönetici onaylayınca herkes görür
 - Yönetici: PIN + Firebase girişiyle **onay kuyruğu**, bulut kelime düzenleme/silme ve toplu ekleme
 - İnternet olmadan da çalışır; kelimeler cihazda saklanır, bağlantı gelince bulutla senkron olur
@@ -211,16 +211,26 @@ service cloud.firestore {
 
 ## 5) Telaffuz ses paketini yenileme
 
-Gömülü sözlükteki kelimelerin sesleri `web/audio/fa/` altında Opus olarak hazır bekler; APK içinde çevrimdışı çalışır. `data/dictionary.json` içine kelime ekledikten sonra sesleri yenilemek için (yalnızca geliştirici makinesinde Piper + ffmpeg gerekir):
+`web/audio/fa/` altındaki Opus sesler hem gömülü sözlüğü hem de `data/cloud-words.json` içindeki onaylı bulut kelimelerini kapsar; APK içinde çevrimdışı çalışır. `data/dictionary.json` içine kelime ekledikten veya bulut listesi değiştikten sonra sesleri yenilemek için (yalnızca geliştirici makinesinde Python + `piper-tts` + ffmpeg gerekir):
 
 ```bash
-set PIPER_BIN=C:\path\piper.exe
+set PIPER_PYTHON=C:\path\python.exe
 set PIPER_MODEL=C:\path\fa_IR-ganji_adabi-medium.onnx
 set FFMPEG_BIN=C:\path\ffmpeg.exe
 npm run audio
 ```
 
-Betik `web/audio/fa/*.opus` dosyalarını ve `web/audio-manifest.js` eşlemesini yeniden üretir. Ses paketi depoya işlendiği için CI'da Piper/ffmpeg gerekmez. Bulut ve kullanıcı kelimeleri paket dışında olduğundan okunuş (`pron`) alanı Türkçe sesle okunur; okunuş yoksa uygulama Farsça harflerden basit bir Latin okunuş üretir.
+Betik `web/audio/fa/*.ogg` dosyalarını ve `web/audio-manifest.js` eşlemesini üretir. Üretim uzun sürebilir; yarıda kalırsa aynı komutu tekrar çalıştırın, var olan sesler atlanır (`AUDIO_RESUME=0` ile kapatılabilir). Ses paketi depoya işlendiği için CI'da Piper/ffmpeg gerekmez.
+
+Bulut kelimelerini yenilemek için uygulamayı bir kez çevrimiçi açıp tarayıcı konsolunda şunu çalıştırın ve çıktıyı `data/cloud-words.json` olarak kaydedin:
+
+```js
+copy(JSON.stringify({
+  words: JSON.parse(localStorage.getItem('fatr.cloud.v1') || '[]').map((x) => ({ fa: x.fa }))
+}))
+```
+
+Kullanıcıların kendi eklediği kelimeler paket dışındadır; okunuş (`pron`) alanı Türkçe sesle okunur, okunuş yoksa uygulama Farsça harflerden basit bir Latin okunuş üretir.
 
 ## 6) Uygulama kimliğini değiştirme
 
@@ -233,9 +243,11 @@ Betik `web/audio/fa/*.opus` dosyalarını ve `web/audio-manifest.js` eşlemesini
 ```
 fa-tr-sozluk/
 ├── data/dictionary.json        # sözlük kaynağı (734 kelime)
+├── data/cloud-words.json       # onaylı bulut kelimeleri (ses paketi anlık görüntüsü)
 ├── data/stories.json           # okuma pratiği hikâyeleri (başlangıçta boş)
 ├── scripts/embed-dictionary.js # JSON -> web/dictionary.js, conjugations.js, stories.js
 ├── scripts/generate-fa-audio.js # Piper + ffmpeg -> web/audio/fa + audio-manifest.js
+├── scripts/piper_synth.py      # Piper modelini bir kez yükleyip WAV üretir
 ├── scripts/serve.js            # yerel önizleme sunucusu
 ├── web/                        # uygulamanın kendisi (HTML/CSS/JS)
 │   ├── audio/fa/               # gömülü Farsça telaffuz sesleri (Opus)
@@ -250,6 +262,6 @@ fa-tr-sozluk/
 
 ## Bilinen notlar
 
-- Gömülü kelimelerin telaffuzu uygulamayla gelen ses paketinden çalınır; cihazda Farsça TTS sesi gerekmez. Bulut/kullanıcı kelimeleri okunuşu Türkçe TTS ile okur, bu yüzden cihazda Türkçe ses paketi bulunmalıdır.
+- Gömülü ve onaylı bulut kelimelerinin telaffuzu uygulamayla gelen Ganji Adabi ses paketinden çalınır; cihazda Farsça TTS sesi gerekmez. Bulut listesine sonradan eklenen kelimeler, ses paketi yenilenene kadar Türkçe TTS ile okunur. Kullanıcıların kendi eklediği kelimeler de Türkçe TTS kullanır; bu yüzden cihazda Türkçe ses paketi bulunmalıdır.
 - `app-debug.apk` kurulabilir bir derlemedir; Play Store için signed release gerekir.
 - Arama kutusunda telefon klavyesinin otomatik düzeltmesi açıktır. Bunun için `capacitor.config.json` içinde `android.captureInput` kapalı tutulmalı; açılırsa Android klavyesinin metin birleştirme/öneri akışı bozulabilir.

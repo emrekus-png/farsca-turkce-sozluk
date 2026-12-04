@@ -2189,7 +2189,8 @@
   let speechAudio = null;
   let audioFinish = null;
 
-  // Gömülü ses paketi: data/dictionary.json -> web/audio/fa/*.ogg
+  // Gömülü ses paketi: data/dictionary.json + data/cloud-words.json
+  // -> web/audio/fa/*.ogg (Ganji Adabi, çevrimdışı)
   // Arapça ye/kef ile yazılmış kopyalar da Farsça biçime çevrilip aranır.
   function faAudioKey(text) {
     return String(text || '')
