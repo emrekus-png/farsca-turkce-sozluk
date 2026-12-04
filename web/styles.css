@@ -184,7 +184,6 @@ main { flex: 1; padding: 0 16px 16px; }
 }
 .mini-btn svg { width: 18px; height: 18px; }
 .mini-btn.active { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
-.mini-btn.speaking { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
 .example {
   margin-top: 10px; padding: 9px 11px; border-left: 3px solid var(--accent);
   background: var(--surface-2); border-radius: 0 10px 10px 0;
