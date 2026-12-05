@@ -1,8 +1,8 @@
-ï»¿{
+{
   "name": "fa-tr-sozluk",
-  "version": "1.8.0",
+  "version": "1.8.1",
   "private": true,
-  "description": "FarsÃ§a - TÃ¼rkÃ§e / TÃ¼rkÃ§e - FarsÃ§a Ã§evrimdÄ±ÅŸÄ± sÃ¶zlÃ¼k (Capacitor APK)",
+  "description": "Farsça - Türkçe / Türkçe - Farsça çevrimdışı sözlük (Capacitor APK)",
   "scripts": {
     "dict": "node scripts/embed-dictionary.js",
     "add:android": "cap add android",
