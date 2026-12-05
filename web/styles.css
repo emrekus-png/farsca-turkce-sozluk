@@ -580,3 +580,37 @@ main { flex: 1; padding: 0 16px 16px; }
   background: color-mix(in srgb, var(--accent-2, #b45309) 12%, transparent);
 }
 .story-pop-note { color: var(--muted); font-size:.72rem; margin-bottom:4px; font-style: italic; }
+
+/* ---------- App in-app splash (Android 12+ sonrası tam ekran) ---------- */
+.app-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background-color: #051129;
+  background-image: radial-gradient(circle at 50% 42%, #0D2B5E 0%, #0A2048 28%, #07183A 52%, #051129 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  transition: opacity .35s ease, visibility .35s ease;
+}
+.app-splash-bg {
+  position: absolute;
+  inset: 0;
+  background-color: #051129;
+  background-image: url("splash-screen.jpg");
+  background-size: cover;
+  background-position: center 42%;
+  background-repeat: no-repeat;
+}
+@media (orientation: landscape) {
+  .app-splash-bg {
+    background-size: contain;
+    background-position: center center;
+  }
+}
+.app-splash.hide {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
