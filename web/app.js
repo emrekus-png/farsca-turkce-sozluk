@@ -3738,27 +3738,6 @@
     }
   } catch (e) {}
 
-  function hideAppSplash() {
-    const el = document.getElementById('appSplash');
-    if (!el || el.classList.contains('hide')) return;
-    el.classList.add('hide');
-    setTimeout(() => { try { el.remove(); } catch (e) {} }, 450);
-  }
-  function scheduleAppSplashHide() {
-    const start = Date.now();
-    const minMs = 1200;
-    const done = () => {
-      const elapsed = Date.now() - start;
-      const wait = Math.max(0, minMs - elapsed);
-      setTimeout(hideAppSplash, wait);
-    };
-    if (document.readyState === 'complete') done();
-    else window.addEventListener('load', done, { once: true });
-    // Güvenlik: her durumda en fazla 2.5 sn sonra kapat
-    setTimeout(hideAppSplash, 2500);
-  }
-
-  scheduleAppSplashHide();
   applySettings();
   applyAdmin();
   refreshPool();

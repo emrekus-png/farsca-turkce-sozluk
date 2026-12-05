@@ -14,11 +14,11 @@
         <item name="android:background">@null</item>
     </style>
 
-    <!-- Splash: Android 11 ve altı için @drawable/splash, Android 12+ için splash renk/ikon. -->
+    <!-- Splash: Android 11 ve altı için @drawable/splash_bg (koyu renk), Android 12+ için resmi Theme.SplashScreen (renk + animasyonlu ikon). -->
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
-        <item name="android:background">@drawable/splash</item>
-        <item name="android:windowBackground">@drawable/splash</item>
-        <item name="windowSplashScreenBackground">#051129</item>
+        <item name="android:background">@drawable/splash_bg</item>
+        <item name="android:windowBackground">@drawable/splash_bg</item>
+        <item name="windowSplashScreenBackground">#041026</item>
         <item name="windowSplashScreenAnimatedIcon">@drawable/splash_icon</item>
     </style>
 </resources>

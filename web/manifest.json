@@ -4,8 +4,8 @@
     "description":  "Çift yönlü, çevrimdışı Farsça - Türkçe sözlük",
     "start_url":  "index.html",
     "display":  "standalone",
-    "background_color": "#051129",
-    "theme_color": "#051129",
+    "background_color": "#041026",
+    "theme_color": "#041026",
     "lang":  "tr",
     "icons":  [
                   {
