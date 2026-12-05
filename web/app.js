@@ -1053,7 +1053,7 @@
 
   const ICONS = {
     conj: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1.2" fill="currentColor" stroke="none"/><circle cx="4.5" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="4.5" cy="18" r="1.2" fill="currentColor" stroke="none"/></svg>',
-    star: '<svg viewBox="0 0 24 24"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9L12 3Z"/></svg>',
+    star: '<svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9L12 3Z"/></svg>',
     copy: '<svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>',
     edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5Z"/></svg>',
     suggest: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-8 8H7l-4 2 1.2-4.2A8 8 0 1 1 21 12Z"/><path d="M12 8v5"/><path d="M12 16.5h.01"/></svg>',
@@ -1144,7 +1144,7 @@
     }
 
 
-    const favBtn = el('button', 'mini-btn' + (favorites.includes(entry.id) ? ' active' : ''));
+    const favBtn = el('button', 'mini-btn fav-btn' + (favorites.includes(entry.id) ? ' active' : ''));
     favBtn.type = 'button';
     favBtn.title = 'Favorilere ekle/çıkar';
     favBtn.innerHTML = ICONS.star;
@@ -1305,7 +1305,7 @@
         openDictionaryEntry(entry);
       });
     }
-    const fav = el('button', 'mini-btn story-pop-fav' + (favorites.includes(entry.id) ? ' active' : ''), favorites.includes(entry.id) ? '★' : '☆');
+    const fav = el('button', 'mini-btn fav-btn story-pop-fav' + (favorites.includes(entry.id) ? ' active' : ''), favorites.includes(entry.id) ? '★' : '☆');
     fav.type = 'button';
     fav.title = favorites.includes(entry.id) ? 'Favoriden çıkar' : 'Favoriye ekle';
     fav.addEventListener('click', function (ev) {

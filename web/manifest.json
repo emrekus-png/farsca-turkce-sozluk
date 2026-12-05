@@ -1,11 +1,11 @@
-﻿{
+{
     "name":  "Farsça Türkçe Sözlük",
     "short_name":  "FT Sözlük",
     "description":  "Çift yönlü, çevrimdışı Farsça - Türkçe sözlük",
     "start_url":  "index.html",
     "display":  "standalone",
-    "background_color":  "#121B4D",
-    "theme_color":  "#121B4D",
+    "background_color":  "#010A31",
+    "theme_color":  "#010A31",
     "lang":  "tr",
     "icons":  [
                   {

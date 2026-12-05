@@ -184,6 +184,20 @@ main { flex: 1; padding: 0 16px 16px; }
 }
 .mini-btn svg { width: 18px; height: 18px; }
 .mini-btn.active { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
+.mini-btn.fav-btn.active {
+  color: #f4b400;
+  background: rgba(244, 180, 0, .16);
+  border-color: rgba(244, 180, 0, .35);
+}
+.mini-btn.fav-btn.active svg path {
+  fill: currentColor;
+  stroke: currentColor;
+}
+[data-theme="dark"] .mini-btn.fav-btn.active {
+  color: #ffd45a;
+  background: rgba(255, 212, 90, .18);
+  border-color: rgba(255, 212, 90, .35);
+}
 .example {
   margin-top: 10px; padding: 9px 11px; border-left: 3px solid var(--accent);
   background: var(--surface-2); border-radius: 0 10px 10px 0;
