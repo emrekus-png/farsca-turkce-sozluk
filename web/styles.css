@@ -136,6 +136,19 @@ main { flex: 1; padding: 0 16px 16px; }
 .dir-toggle-icon { font-size: .92em; line-height: 1; opacity: .75; }
 .dir-toggle.active .dir-toggle-icon { opacity: 1; }
 .filter-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px; }
+.result-head { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.result-head .muted { white-space: nowrap; }
+.refresh-btn {
+  width: 28px; height: 28px; border: 1px solid rgba(127,127,127,.28); border-radius: 8px;
+  background: rgba(127,127,127,.10); color: var(--text);
+  display: inline-grid; place-items: center; flex: 0 0 auto; padding: 0;
+}
+.refresh-btn svg { width: 16px; height: 16px; display: block; }
+.refresh-btn:hover { background: rgba(127,127,127,.16); }
+.refresh-btn:active { transform: scale(.94); }
+.refresh-btn[hidden] { display: none !important; }
+.refresh-btn.spinning svg { animation: refresh-spin .45s ease; }
+@keyframes refresh-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 .muted { color: var(--muted); }
 .small { font-size: .78rem; }
 .link-btn { border: 0; background: transparent; color: var(--accent); font-size: .8rem; font-weight: 700; padding: 4px 0; white-space: nowrap; }

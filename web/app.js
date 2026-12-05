@@ -866,9 +866,25 @@
 
   buildFaWordIndex();
 
+  function pickRandom(arr, n, excludeIds) {
+    const exclude = excludeIds || new Set();
+    const src = arr.filter((e) => !exclude.has(e.id));
+    const list = (src.length >= n ? src : arr.slice());
+    for (let i = list.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = list[i]; list[i] = list[j]; list[j] = tmp;
+    }
+    return list.slice(0, Math.min(n, list.length));
+  }
+
+  function refreshFeatured(avoidCurrent) {
+    const exclude = avoidCurrent ? new Set(featured.map((e) => e.id)) : null;
+    featured = pickRandom(pool, 12, exclude);
+  }
+
   function refreshPool() {
     pool = buildPool();
-    featured = pool.slice().sort(() => Math.random() - 0.5).slice(0, 12);
+    refreshFeatured(false);
     buildFaWordIndex();
     $('#footerCount').textContent = pool.length + ' kelime';
     $('#resultInfo').textContent = pool.length + ' kelime yüklendi';
@@ -1202,9 +1218,12 @@
     const res = search(q);
     const list = res.list || [];
     const similar = res.similar || [];
+    const refreshBtn = $('#btnRefreshWords');
+    const searching = !!q.trim();
+    if (refreshBtn) refreshBtn.hidden = searching;
     if (!list.length && !similar.length) {
       const empty = el('div', 'empty');
-      empty.appendChild(el('div', 'big', '؟'));
+      empty.appendChild(el('div', 'big', '🔎'));
       empty.appendChild(el('div', '', 'Sonuç bulunamadı.'));
       const sub = el('div', 'small', 'Farklı bir yazım dene veya kendi kelimeni ekle.');
       sub.style.marginTop = '6px';
@@ -1216,7 +1235,7 @@
     const frag = document.createDocumentFragment();
     if (list.length) {
       list.forEach((e) => frag.appendChild(card(e)));
-      $('#resultInfo').textContent = list.length + (q.trim() ? ' sonuç' : ' rastgele kelime');
+      $('#resultInfo').textContent = list.length + (searching ? ' sonuç' : ' rastgele kelime');
     } else {
       frag.appendChild(el('div', 'similar-head', 'Benzer kelimeler'));
       similar.forEach((e) => frag.appendChild(card(e)));
@@ -3437,7 +3456,21 @@
       $('#btnClear').hidden = true;
       renderResults();
       input.focus();
-    });
+    })
+
+    const refreshBtn = $('#btnRefreshWords');
+    if (refreshBtn) {
+      refreshBtn.addEventListener('click', () => {
+        if (input.value.trim()) return;
+        refreshBtn.classList.remove('spinning');
+        void refreshBtn.offsetWidth;
+        refreshBtn.classList.add('spinning');
+        refreshFeatured(true);
+        lastSeen = input.value;
+        renderResults();
+      });
+      refreshBtn.addEventListener('animationend', () => refreshBtn.classList.remove('spinning'));
+    };
     const dirAutoBtn = $('#btnDirAuto');
     if (dirAutoBtn) {
       dirAutoBtn.addEventListener('click', () => {
