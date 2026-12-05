@@ -1,6 +1,6 @@
 {
   "name": "fa-tr-sozluk",
-  "version": "1.8.4",
+  "version": "1.8.5",
   "private": true,
   "description": "Farsça - Türkçe / Türkçe - Farsça çevrimdýþý sözlük (Capacitor APK)",
   "scripts": {
