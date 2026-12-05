@@ -599,15 +599,9 @@ main { flex: 1; padding: 0 16px 16px; }
   inset: 0;
   background-color: #051129;
   background-image: url("splash-screen.jpg");
-  background-size: cover;
-  background-position: center 42%;
+  background-size: contain;
+  background-position: center center;
   background-repeat: no-repeat;
-}
-@media (orientation: landscape) {
-  .app-splash-bg {
-    background-size: contain;
-    background-position: center center;
-  }
 }
 .app-splash.hide {
   opacity: 0;
