@@ -65,6 +65,8 @@ jobs:
             echo "resources/launcher kopyalandı"
           fi
           if [ -d resources/splash ]; then
+            # Varsayılan Capacitor splash.png ile çakışmayı önle (biz JPG kullanıyoruz).
+            find android/app/src/main/res -type f -name 'splash.png' ! -path '*/splash_icon.png' -delete || true
             cp -r resources/splash/. android/
             echo "resources/splash kopyalandı"
           fi
