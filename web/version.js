@@ -1,6 +1,6 @@
 (function (root) {
-  var v = '1.8.3';
-  var code = 48;
+  var v = '1.8.4';
+  var code = 49;
   var repo = 'emrekus-png/farsca-turkce-sozluk';
   var apk = 'farsca-turkce-sozluk-apk';
   root.APP_VERSION = v;
