@@ -123,13 +123,15 @@
 
   const FA_MARKS = /[\u064B-\u065F\u0670\u06D6-\u06ED]/g;
 
+  // Gevsek normalizasyon: ARAMA icin. Harekeleri yok sayar, benzer harfleri esitler.
+  // Boylece kullanici ""سبک"" (harekesiz) yazinca ""سبُک"" (harekeli) da bulunur.
   function normFa(s) {
     return String(s || '')
       .replace(FA_MARKS, '')
-      .replace(/[\u0649\u064A]/g, 'ی')   // ى ي
-      .replace(/\u0643/g, 'ک')           // ك
-      .replace(/\u0629/g, 'ه')           // ة
-      .replace(/[\u0622\u0623\u0625]/g, 'ا') // آ أ إ
+      .replace(/[\u0649\u064A]/g, '\u06CC')   // ي ى -> ی
+      .replace(/\u0643/g, '\u06A9')           // ك -> ک
+      .replace(/\u0629/g, '\u0647')           // ة -> ه
+      .replace(/[\u0622\u0623\u0625]/g, '\u0627') // آ أ إ -> ا
       .replace(/\u200c/g, '')            // ZWNJ
       .replace(/\u0640/g, '')            // tatweel
       .replace(/\s+/g, ' ')
@@ -137,6 +139,20 @@
       .toLowerCase();
   }
 
+  // Siki normalizasyon: TEKRAR KONTROLU / KIMLIK icin.
+  // Harekeleri ve anlam ayrimi yapan yazimlari (آ/ا, shadda vb.) KORUR.
+  // Boylece ""اسم/آسم"", ""آره/ارّه"", ""سبُک/سبک"" farkli kelime sayilir.
+  function normFaStrict(s) {
+    return String(s || '')
+      .replace(/[\u0649\u064A]/g, '\u06CC')   // ي ى -> ی (sadece yazim varyanti)
+      .replace(/\u0643/g, '\u06A9')           // ك -> ک
+      .replace(/\u0629/g, '\u0647')           // ة -> ه
+      .replace(/\u200c/g, '')            // ZWNJ
+      .replace(/\u0640/g, '')            // tatweel
+      .replace(/\s+/g, ' ')
+      .trim();
+    // NOT: FA_MARKS (harekeler) ve آ/أ/إ -> ا donusumu BILEREK YAPILMIYOR.
+  }
   function normTr(s) {
     return String(s || '')
       .toLowerCase()
@@ -2001,7 +2017,7 @@
   function saveSuggested() { save(KEYS.suggested, suggestedIds.slice(0, 5000)); }
 
   function openSuggestion(entry) {
-    const id = entry.id || (normFa(entry.fa) + '::' + normTr(entry.tr));
+    const id = entry.id || (normFaStrict(entry.fa) + '::' + normTr(entry.tr));
     if (suggestedIds.includes(id)) { toast('Bu kelime için önerin zaten gönderildi'); return; }
     editingSuggestion = {
       id: id,
@@ -2097,13 +2113,13 @@
       const wasSeed = !!editingLocal.seed;
       const oldId = editingLocal.id;
       const oldSeedKey = editingLocal.seedKey;
-      const oldKey = normFa(editingLocal.original.fa) + '|' + normTr(editingLocal.original.tr);
-      const newKey = normFa(fa) + '|' + normTr(tr);
+      const oldKey = normFaStrict(editingLocal.original.fa) + '|' + normTr(editingLocal.original.tr);
+      const newKey = normFaStrict(fa) + '|' + normTr(tr);
 
       // Aynı Farsça-Türkçe çiftine dönüştürmek yeni bir kopya üretmesin.
       if (newKey !== oldKey) {
         const clash = pool.find(function (x) {
-          return x.id !== editingLocal.id && normFa(x.fa) === normFa(fa) && normTr(x.tr) === normTr(tr);
+          return x.id !== editingLocal.id && normFaStrict(x.fa) === normFaStrict(fa) && normTr(x.tr) === normTr(tr);
         });
         if (clash) {
           $('#addOneMsg').textContent = 'Bu Farsça-Türkçe çifti zaten var: ' + fa + ' — ' + tr;
@@ -2114,7 +2130,7 @@
       const applyLocalOverride = function (msg, res) {
         if (res && res.id) entry.id = res.id;
         // Eski custom override'ı temizle (fa/tr değiştiyse)
-        custom = custom.filter(function (x) { return !(normFa(x.fa) + '|' + normTr(x.tr) === oldKey && x.id !== entry.id); });
+        custom = custom.filter(function (x) { return !(normFaStrict(x.fa) + '|' + normTr(x.tr) === oldKey && x.id !== entry.id); });
         // Eski bulut kaydını yerel listeden hemen düşür; senkronizasyon gelene kadar çift görünmesin.
         approvedCloud = (approvedCloud || []).filter(function (x) {
           const xid = x.docId || x.id;
@@ -2181,7 +2197,7 @@
       $('#addOneMsg').textContent = 'Bu kelime zaten sözlükte: ' + fa + ' — ' + tr;
     };
     const localDup = pool.some(function (x) {
-      return normFa(x.fa) === normFa(fa) && normTr(x.tr) === normTr(tr);
+      return normFaStrict(x.fa) === normFaStrict(fa) && normTr(x.tr) === normTr(tr);
     });
     if (localDup) { duplicate(); return; }
     if (!window.AppCloud || !AppCloud.isReady() || navigator.onLine === false || !AppCloud.existsApproved) {
@@ -2190,7 +2206,7 @@
     }
     $('#addOneMsg').textContent = 'Kontrol ediliyor…';
     try {
-      AppCloud.existsApproved(normFa(fa) + '::' + normTr(tr)).then(function (exists) {
+      AppCloud.existsApproved(normFaStrict(fa) + '::' + normTr(tr)).then(function (exists) {
         if (exists) { duplicate(); return; }
         addAsGuest();
       }).catch(addAsGuest);
@@ -2393,7 +2409,7 @@
 
   // Kullanıcının eklediği kelimeyi yerel kuyruğa al ve buluta göndermeyi dene.
   function queueForCloud(entry) {
-    const id = entry.id || (normFa(entry.fa) + '::' + normTr(entry.tr));
+    const id = entry.id || (normFaStrict(entry.fa) + '::' + normTr(entry.tr));
     if (!submittedIds.includes(id)) { submittedIds.push(id); saveSubmitted(); }
     if (!outbox.some((x) => x.id === id)) {
       outbox.push({ id: id, fa: entry.fa, tr: entry.tr, pron: entry.pron, pos: entry.pos, cat: entry.cat, exFa: entry.exFa, exTr: entry.exTr });
@@ -2481,7 +2497,7 @@
     const ids = new Set();
     list.forEach(function (w) {
       if (!w) return;
-      [w.id, w.docId, w.wordId, w.legacyId, normFa(w.fa) + '::' + normTr(w.tr)].forEach(function (id) {
+      [w.id, w.docId, w.wordId, w.legacyId, normFa(w.fa) + '::' + normTr(w.tr), normFaStrict(w.fa) + '::' + normTr(w.tr)].forEach(function (id) {
         if (id && id !== '::') ids.add(id);
       });
     });
@@ -2581,7 +2597,7 @@
     const ids = new Set();
     list.forEach(function (w) {
       if (!w) return;
-      [w.id, w.docId, w.wordId, w.legacyId, normFa(w.fa) + '::' + normTr(w.tr)].forEach(function (id) {
+      [w.id, w.docId, w.wordId, w.legacyId, normFa(w.fa) + '::' + normTr(w.tr), normFaStrict(w.fa) + '::' + normTr(w.tr)].forEach(function (id) {
         if (id && id !== '::') ids.add(id);
       });
     });
@@ -2947,7 +2963,7 @@
 
     const groups = new Map();
     all.forEach(function (w) {
-      const key = normFa(w.fa);
+      const key = normFaStrict(w.fa);
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(w);
     });
@@ -3175,7 +3191,7 @@
     const tr = $('#cloudEditTr').value.trim();
     if (!fa || !tr) { $('#cloudEditMsg').textContent = 'Farsça ve Türkçe gerekli.'; return; }
     const clash = (approvedCloud || []).find(function (x) {
-      return x.id !== editingCloudId && normFa(x.fa) === normFa(fa) && normTr(x.tr) === normTr(tr);
+      return x.id !== editingCloudId && normFaStrict(x.fa) === normFaStrict(fa) && normTr(x.tr) === normTr(tr);
     });
     if (clash) {
       $('#cloudEditMsg').textContent = 'Bu Farsça-Türkçe çifti zaten var: ' + fa + ' — ' + tr;
@@ -3221,7 +3237,7 @@
     const seen = new Set();
     const plain = [];
     items.forEach(function (x) {
-      const key = normFa(x.fa) + '::' + normTr(x.tr);
+      const key = normFaStrict(x.fa) + '::' + normTr(x.tr);
       if (seen.has(key)) return;
       seen.add(key);
       plain.push({ fa: x.fa, tr: x.tr, pron: normalizePron(x.fa, x.pron), pos: x.pos, cat: x.cat, exFa: x.exFa, exTr: x.exTr });
