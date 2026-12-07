@@ -2206,7 +2206,8 @@
     }
     $('#addOneMsg').textContent = 'Kontrol ediliyor…';
     try {
-      AppCloud.existsApproved(normFaStrict(fa) + '::' + normTr(tr)).then(function (exists) {
+      // docId/wordId ham fa::tr kullandigi icin ham anahtarla kontrol et (hareke/آ farki korunur)
+      AppCloud.existsApproved(fa.trim() + '::' + tr.trim()).then(function (exists) {
         if (exists) { duplicate(); return; }
         addAsGuest();
       }).catch(addAsGuest);
