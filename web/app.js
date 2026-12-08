@@ -2381,6 +2381,8 @@
     if (branding) branding.hidden = !isAdmin;
     const wipe = $('#btnWipeCloud');
     if (wipe) wipe.hidden = !(isAdmin && cloudAuthed && window.AppCloud && AppCloud.isAdmin());
+    const backup = document.getElementById('cloudBackupField');
+    if (backup) backup.hidden = !isAdmin;
     applyBranding();
   }
 
@@ -3673,12 +3675,14 @@
     }
 
         function handleCloudExportJson() {
+      if (!isAdmin) { toast('Bu islem sadece yonetici icindir.'); return; }
       var list = exportCloudRows();
       if (!list.length) { toast('Indirilecek bulut kelimesi yok (bulut listesi yuklu degilse once Bulut veri yonetiminden yukleyin).'); return; }
       download('bulut-kelimeler.json', JSON.stringify(list, null, 2));
       toast(list.length + ' bulut kelimesi JSON olarak indirildi.');
     }
     function handleCloudExportCsv() {
+      if (!isAdmin) { toast('Bu islem sadece yonetici icindir.'); return; }
       var list = exportCloudRows();
       if (!list.length) { toast('Indirilecek bulut kelimesi yok (bulut listesi yuklu degilse once Bulut veri yonetiminden yukleyin).'); return; }
       function esc(v) {
