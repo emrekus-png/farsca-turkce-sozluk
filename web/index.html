@@ -203,7 +203,14 @@
       </div>
       <div class="sheet-foot">
         <button class="ghost-btn" id="btnResetData" type="button">Verileri sıfırla</button>
-        <button class="primary-btn" type="button" data-close="settingsSheet">Tamam</button>
+        <div class="field" id="cloudBackupField">
+          <span>Bulut yedekleme</span>
+          <p class="muted small" id="cloudBackupHint">Buluttaki kelimeleri cihazına indir (yedek). Geri yüklemek için “Toplu kelime ekle” ile CSV/JSON dosyasını içe aktar.</p>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;">
+            <button class="ghost-btn" id="btnCloudExportCsvSettings" type="button">Bulutu indir (Excel/CSV)</button>
+            <button class="ghost-btn" id="btnCloudExportJsonSettings" type="button">Bulutu indir (JSON)</button>
+          </div>
+        </div>        <button class="primary-btn" type="button" data-close="settingsSheet">Tamam</button>
       </div>
     </div>
   </div>

@@ -1766,6 +1766,19 @@
   function parseCSV(text) {
     const rows = [];
     let row = [], cell = '', quoted = false;
+    // Ayırıcıyı otomatik algıla (virgül / noktalı virgül / tab) - ilk satıra bak.
+    const firstLine = String(text || '').split(/\r?\n/, 1)[0] || '';
+    const counts = { ',': 0, ';': 0, '\t': 0 };
+    let q = false;
+    for (let i = 0; i < firstLine.length; i++) {
+      const ch = firstLine[i];
+      if (ch === '"') q = !q;
+      else if (!q && Object.prototype.hasOwnProperty.call(counts, ch)) counts[ch]++;
+    }
+    let delim = ',';
+    if (counts[';'] > counts[delim]) delim = ';';
+    if (counts['\t'] > counts[delim]) delim = '\t';
+
     for (let i = 0; i < text.length; i++) {
       const c = text[i];
       if (quoted) {
@@ -1773,7 +1786,7 @@
         else if (c === '"') quoted = false;
         else cell += c;
       } else if (c === '"') quoted = true;
-      else if (c === ',') { row.push(cell); cell = ''; }
+      else if (c === delim) { row.push(cell); cell = ''; }
       else if (c === '\n' || c === '\r') {
         if (c === '\r' && text[i + 1] === '\n') i++;
         row.push(cell); cell = '';
@@ -2214,8 +2227,9 @@
     } catch (e) { addAsGuest(); }
   }
 
-  function download(filename, text) {
-    const blob = new Blob([text], { type: 'application/json;charset=utf-8' });
+  function download(filename, text, mimeType) {
+    const type = mimeType || (/\.csv$/i.test(filename) ? 'text/csv;charset=utf-8' : 'application/json;charset=utf-8');
+    const blob = new Blob([text], { type: type });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -3651,6 +3665,40 @@
       cloudShowAll = false;
       if (cloudTab === 'words') renderCloudWords();
     });
+
+    function exportCloudRows() {
+      return approvedCloud.slice()
+        .sort(function (a, b) { return String(a.tr || '').localeCompare(String(b.tr || ''), 'tr'); })
+        .map(function (w) { return { fa: w.fa || '', tr: w.tr || '', pron: w.pron || '', pos: w.pos || '', cat: w.cat || '', exFa: w.exFa || '', exTr: w.exTr || '', id: w.id || '' }; });
+    }
+
+        function handleCloudExportJson() {
+      var list = exportCloudRows();
+      if (!list.length) { toast('Indirilecek bulut kelimesi yok (bulut listesi yuklu degilse once Bulut veri yonetiminden yukleyin).'); return; }
+      download('bulut-kelimeler.json', JSON.stringify(list, null, 2));
+      toast(list.length + ' bulut kelimesi JSON olarak indirildi.');
+    }
+    function handleCloudExportCsv() {
+      var list = exportCloudRows();
+      if (!list.length) { toast('Indirilecek bulut kelimesi yok (bulut listesi yuklu degilse once Bulut veri yonetiminden yukleyin).'); return; }
+      function esc(v) {
+        var s = String(v == null ? '' : v).replace(/"/g, '""');
+        return /[",\n\r;]/.test(s) ? '"' + s + '"' : s;
+      }
+      var cols = ['fa', 'tr', 'pron', 'pos', 'cat', 'exFa', 'exTr', 'id'];
+      var lines = [cols.join(';')].concat(list.map(function (w) { return cols.map(function (c) { return esc(w[c]); }).join(';'); }));
+      download('bulut-kelimeler.csv', '\uFEFF' + lines.join('\r\n'));
+      toast(list.length + ' bulut kelimesi CSV (Excel) olarak indirildi.');
+    }
+
+    var btnCloudExportJson = document.getElementById('btnCloudExportJson');
+    if (btnCloudExportJson) btnCloudExportJson.addEventListener('click', handleCloudExportJson);
+    var btnCloudExportCsv = document.getElementById('btnCloudExportCsv');
+    if (btnCloudExportCsv) btnCloudExportCsv.addEventListener('click', handleCloudExportCsv);
+    var btnCloudExportJsonSettings = document.getElementById('btnCloudExportJsonSettings');
+    if (btnCloudExportJsonSettings) btnCloudExportJsonSettings.addEventListener('click', handleCloudExportJson);
+    var btnCloudExportCsvSettings = document.getElementById('btnCloudExportCsvSettings');
+    if (btnCloudExportCsvSettings) btnCloudExportCsvSettings.addEventListener('click', handleCloudExportCsv);
     $('#cloudSearch').addEventListener('input', function () {
       clearCloudSelection();
       cloudShowAll = false;
