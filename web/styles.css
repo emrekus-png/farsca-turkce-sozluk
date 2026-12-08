@@ -359,6 +359,7 @@ main { flex: 1; padding: 0 16px 16px; }
 .sheet-foot { display: flex; gap: 10px; padding: 12px 18px calc(18px + var(--safe-bottom)); border-top: 1px solid var(--border); }
 .sheet-foot .primary-btn { flex: 1; }
 .field { display: grid; gap: 7px; }
+.field[hidden] { display: none !important; }
 .field > span { font-size: .82rem; font-weight: 700; color: var(--muted); }
 .field input, .field textarea {
   width: 100%; border: 1px solid var(--border); background: var(--surface-2);
