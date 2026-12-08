@@ -2309,6 +2309,8 @@
     $$('#setTheme button').forEach((b) => b.classList.toggle('active', b.dataset.value === settings.theme));
     $$('#setColor button').forEach((b) => b.classList.toggle('active', b.dataset.value === settings.color));
     $$('#setFont button').forEach((b) => b.classList.toggle('active', b.dataset.value === settings.font));
+    const backup = document.getElementById('cloudBackupField');
+    if (backup) backup.hidden = !isAdmin;
   }
 
   function commitSettings() {
