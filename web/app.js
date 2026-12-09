@@ -2439,7 +2439,10 @@
 
   // Kuyruktaki kelimeleri gönder, onaylı kelimeleri çek, arayüzü yenile.
   function syncCloud(force) {
-    if (!window.AppCloud || !AppCloud.isReady()) return;
+    if (!window.AppCloud || !AppCloud.isReady()) {
+      if (force) toast('Bulut ba\u011flant\u0131s\u0131 haz\u0131r de\u011fil (ayarlar\u0131 / interneti kontrol edin).');
+      return Promise.resolve(false);
+    }
     const writes = outbox.slice().map(function (item) {
       try {
         const send = (item.kind === 'fix' && AppCloud.submitSuggestion)
@@ -2448,11 +2451,17 @@
         return send.then(function () {
           outbox = outbox.filter(function (x) { return x.id !== item.id; });
           saveOutbox();
-        }).catch(function () {});
-      } catch (e) { return Promise.resolve(); }
+          return { ok: true };
+        }).catch(function (e) {
+          console.warn('AppCloud outbox write failed:', item && item.id, e);
+          return { ok: false, err: e };
+        });
+      } catch (e) { return Promise.resolve({ ok: false, err: e }); }
     });
-    Promise.all(writes).then(function () {
-      try { return AppCloud.pull(!!force); } catch (e) { return Promise.resolve(null); }
+    return Promise.all(writes).then(function (writeResults) {
+      const failed = (writeResults || []).filter(function (r) { return r && r.ok === false; }).length;
+      if (force && failed) toast(failed + ' bekleyen kay\u0131t g\u00f6nderilemedi (sonra tekrar denenecek).');
+      try { return AppCloud.pull(!!force); } catch (e) { return Promise.reject(e); }
     }).then(function (list) {
       if (Array.isArray(list)) {
         approvedCloud = list;
@@ -2494,9 +2503,14 @@
       renderResults();
       renderFavorites();
       if (cloudAuthed) renderCloudAdmin();
-    }).catch(function () {});
+      if (force) toast('Senkron tamamland\u0131 (' + (approvedCloud || []).length + ' kelime).');
+      return true;
+    }).catch(function (e) {
+      console.warn('syncCloud failed:', e);
+      if (force) toast(friendlyCloudError(e, 'Senkronizasyon ba\u015far\u0131s\u0131z'));
+      return false;
+    });
   }
-
   // Firestore hatalarını kullanıcıya anlaşılır biçimde göster.
   function friendlyCloudError(e, action) {
     const raw = String((e && e.message) || '');
@@ -3503,6 +3517,8 @@
         refreshFeatured(true);
         lastSeen = input.value;
         renderResults();
+        // bos ana ekranda yenile: buluttan da guncel kelimeleri al
+        syncCloud(true);
       });
       refreshBtn.addEventListener('animationend', () => refreshBtn.classList.remove('spinning'));
     };
@@ -3833,6 +3849,12 @@
       });
     });
   }
+
+  // Otomatik senkron: baglanti gelince / uygulama one gelince guncel sozlugu cek.
+  window.addEventListener('online', function () { syncCloud(false); });
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) syncCloud(false);
+  });
 })();
 
 

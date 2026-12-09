@@ -187,14 +187,17 @@
     const cachedRev = Number(load(KEY_REV, 0)) || 0;
     return revRef.get().then(function (d) {
       const rev = Number((d.data() && d.data().rev) || 0) || 0;
-      if (!force && cachedRev > 0 && rev <= cachedRev) return cached();
+      // meta/words silinmis ya da rev sifirlanmissa (wipe+restore) eski yerel rev
+      // daha buyuk kalip otomatik senkronu sonsuza dek atliyordu; rev>0 oldugunda kiyasla.
+      if (!force && cachedRev > 0 && rev > 0 && rev === cachedRev) return cached();
       return store.collection('words').get().then(function (snap) {
         const list = snap.docs.map(fromDoc);
         save(KEY_CLOUD, list);
-        save(KEY_REV, rev);
+        if (rev > 0) save(KEY_REV, rev);
         return list;
       });
-    }).catch(function () {
+    }).catch(function (err) {
+      console.warn('AppCloud pull(words) fallback:', err);
       // meta dokümanı yoksa / okunamıyorsa eski davranış: tam çekiş.
       return store.collection('words').get().then(function (snap) {
         const list = snap.docs.map(fromDoc);
@@ -221,14 +224,16 @@
     const cachedRev = Number(load(KEY_STORIES_REV, 0)) || 0;
     return revRef.get().then(function (d) {
       const rev = Number((d.data() && d.data().rev) || 0) || 0;
-      if (!force && cachedRev > 0 && rev <= cachedRev) return cachedStories();
+      // meta/stories yoksa ya da rev sifirlandiysa eski yerel rev yuzunden atlamayi onle.
+      if (!force && cachedRev > 0 && rev > 0 && rev === cachedRev) return cachedStories();
       return store.collection('stories').get().then(function (snap) {
         const list = snap.docs.map(fromStoryDoc);
         save(KEY_STORIES, list);
-        save(KEY_STORIES_REV, rev);
+        if (rev > 0) save(KEY_STORIES_REV, rev);
         return list;
       });
-    }).catch(function () {
+    }).catch(function (err) {
+      console.warn('AppCloud pull(stories) fallback:', err);
       return store.collection('stories').get().then(function (snap) {
         const list = snap.docs.map(fromStoryDoc);
         save(KEY_STORIES, list);
@@ -263,7 +268,7 @@
     return ref.set({ rev: firebase.firestore.FieldValue.increment(1) }, { merge: true })
       .then(function () { return ref.get(); })
       .then(function (d) { save(KEY_REV, Number((d.data() && d.data().rev) || 1) || 1); })
-      .catch(function () {}); // kuralda meta satırı yoksa yazmayı engelleme
+      .catch(function (err) { console.warn('AppCloud bumpRevision:', err); }); // meta yazilamazsa senkronu kirma
   }
 
   // Gömülü kelime override'larında eski anahtarı buluttan da gizle.
