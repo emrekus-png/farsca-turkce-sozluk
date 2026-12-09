@@ -574,9 +574,21 @@
     if (!admin) return Promise.reject(new Error('Bu hesap yönetici değil'));
     const rows = (items || []).map(clean).filter(function (w) { return wordId(w) !== '::'; });
     if (!rows.length) return Promise.resolve({ count: 0, ids: [] });
-    const parts = chunk(rows, IMPORT_BATCH_SIZE);
+    // Küçük içe aktarmalarda daha küçük parçalar: sayaç adım adım ilerler (0/3 → 1/3 …).
+    const partSize = rows.length <= 100 ? 25 : (rows.length <= 400 ? 100 : IMPORT_BATCH_SIZE);
+    const parts = chunk(rows, partSize);
     let done = 0;
+    // Firestore yazma onayı bazen çok gecikebilir; sonsuza dek beklemek yerine zaman aşımına düş.
+    const withTimeout = function (promise, ms) {
+      return new Promise(function (resolve, reject) {
+        const timer = setTimeout(function () {
+          reject(new Error('Bağlantı yavaş: yazma onayı ' + Math.round(ms / 1000) + ' sn içinde gelmedi'));
+        }, ms);
+        promise.then(function (v) { clearTimeout(timer); resolve(v); }, function (e) { clearTimeout(timer); reject(e); });
+      });
+    };
     // Yavaş/kararsız bağlantıda bir parça başarısız olursa bir kez daha dene.
+    // Belge kimlikleri fa::tr olduğu için tekrar yazma veri çoğaltmaz.
     const writePart = function (part, tries) {
       const batch = store.batch();
       part.forEach(function (w) {
@@ -584,7 +596,7 @@
           updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
         }));
       });
-      return batch.commit().catch(function (err) {
+      return withTimeout(batch.commit(), 25000).catch(function (err) {
         if (tries <= 1) throw err;
         return new Promise(function (res) { setTimeout(res, 1200); }).then(function () { return writePart(part, tries - 1); });
       });
@@ -598,7 +610,9 @@
           if (typeof onProgress === 'function') onProgress(done, rows.length, parts.length);
         });
       });
-    }, Promise.resolve()).then(bumpRevision).then(function () {
+    }, Promise.resolve()).then(function () {
+      // Rev yazımı arkada sürsün: ekran başarıyı hemen görsün (hata olursa bumpRevision kendi yakalar).
+      bumpRevision();
       return { count: rows.length, ids: rows.map(function (w) { return { id: docId(w), wordId: wordId(w) }; }) };
     });
   }

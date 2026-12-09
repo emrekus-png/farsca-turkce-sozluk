@@ -898,8 +898,24 @@
     featured = pickRandom(pool, 12, exclude);
   }
 
+  // Havuzun içeriğini ucuz bir imzayla özetle: değişmediyse pahalı
+  // (fiil çekimi indeksi) kurulumunu ve rastgele kelime seçimini atla.
+  let poolSig = '';
+  function poolSignature(list) {
+    let h = 5381;
+    for (let i = 0; i < list.length; i++) {
+      const s = String(list[i].id || '');
+      for (let j = 0; j < s.length; j++) h = ((h * 33) ^ s.charCodeAt(j)) >>> 0;
+    }
+    return list.length + ':' + h;
+  }
+
   function refreshPool() {
-    pool = buildPool();
+    const next = buildPool();
+    const sig = poolSignature(next);
+    if (sig === poolSig) return; // içerik aynı: öne çıkan kelimeler ve indeks korunur
+    poolSig = sig;
+    pool = next;
     refreshFeatured(false);
     buildFaWordIndex();
     $('#footerCount').textContent = pool.length + ' kelime';
@@ -2455,6 +2471,7 @@
   // Kuyruktaki kelimeleri gönder, onaylı kelimeleri çek, arayüzü yenile.
   let syncInFlight = null;
   let syncNeedForce = false;
+  let autoSyncPaused = false; // toplu içe aktarma sırasında 15 sn'lik kontrol duraklar
   function syncCloud(force) {
     if (syncInFlight) {
       // Çalışan senkron varken yeni istek üst üste binmesin. Manuel istek geldiyse
@@ -3332,7 +3349,6 @@
         $('#cloudEditMsg').textContent = '';
         closeSheet('cloudEditSheet');
         toast('Güncellendi');
-        syncCloud(true);
         openCloudAdmin();
       }).catch(function (e) { $('#cloudEditMsg').textContent = e.message || 'Hata'; });
     } catch (e) { $('#cloudEditMsg').textContent = e.message || 'Hata'; }
@@ -3354,11 +3370,21 @@
     const skipped = lastImportSkipped ? ' · ' + lastImportSkipped + ' satır atlandı' : '';
     const deduped = items.length - plain.length;
     const dupMsg = deduped ? ' · ' + deduped + ' tekrar atlandı' : '';
-    const totalParts = Math.max(1, Math.ceil(plain.length / 200));
-    $('#importMsg').textContent = 'Buluta yazılıyor… 0/' + totalParts + ' parça (0/' + plain.length + ' kelime)';
+    // Canlı geri bildirim: her saniye geçen süre güncellenir, "donmuş" görünmez.
+    const started = Date.now();
+    let lastProgress = 'Buluta yazılıyor…';
+    const showProgress = function () {
+      $('#importMsg').textContent = lastProgress + ' · ' + Math.round((Date.now() - started) / 1000) + ' sn';
+    };
+    showProgress();
+    const tick = setInterval(showProgress, 1000);
+    // İçe aktarma sürerken 15 sn'lik otomatik senkron çalışmasın (yavaş bağlantıda yarış olmasın).
+    autoSyncPaused = true;
+    const finish = function () { clearInterval(tick); autoSyncPaused = false; };
     try {
       AppCloud.upsertApproved(plain, function (done, total, parts) {
-        $('#importMsg').textContent = 'Buluta yazılıyor… ' + Math.ceil(done / 200) + '/' + parts + ' parça (' + done + '/' + total + ' kelime)';
+        lastProgress = 'Buluta yazılıyor… ' + done + '/' + total + ' kelime (' + parts + ' parça)';
+        showProgress();
       }).then(function (res) {
         // Yeni kelimeleri yerel listeye de ekle; tüm sözlüğü yeniden indirmeye gerek yok.
         const ids = (res && res.ids) || [];
@@ -3371,11 +3397,12 @@
         approvedCloud = Array.from(byId.values());
         save(KEYS.cloud, approvedCloud);
         refreshPool(); renderResults(); renderFavorites();
+        finish();
         $('#importMsg').textContent = plain.length + ' kelime buluta eklendi' + dupMsg + skipped + '.';
         closeSheet('importSheet');
         toast(plain.length + ' kelime buluta eklendi');
-      }).catch(function (e) { $('#importMsg').textContent = e.message || 'Hata'; });
-    } catch (e) { $('#importMsg').textContent = e.message || 'Hata'; }
+      }).catch(function (e) { finish(); $('#importMsg').textContent = e.message || 'Hata'; });
+    } catch (e) { finish(); $('#importMsg').textContent = e.message || 'Hata'; }
   }
 
   /* ============================== Hikayeler (Bulut) ============================== */
@@ -3536,7 +3563,15 @@
   /* ============================== Olay bağlamaları ============================== */
 
   function bind() {
-    $$('.tab').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+    $$('.tab').forEach((b) => b.addEventListener('click', () => {
+      const wasActive = b.classList.contains('active');
+      switchTab(b.dataset.tab);
+      // Ana sözlük sekmesine dönüldüğünde öne çıkan kelimeler tazelenir.
+      if (b.dataset.tab === 'search' && !wasActive) {
+        refreshFeatured(true);
+        renderResults();
+      }
+    }));
     $$('#readingLevels .chip').forEach((b) => b.addEventListener('click', () => {
       storyLevel = b.dataset.level;
       renderReading();
@@ -3946,6 +3981,7 @@
   // Uygulama acik kalirken diger cihazdaki silme/ekleme degisikliklerini yakala (15 sn).
   // Her turda once yalnizca rev kontrol edilir; degismediyse hicbir sey indirilmez.
   setInterval(function () {
+    if (autoSyncPaused) return;
     if (document.hidden) return;
     if (!window.AppCloud || !AppCloud.isReady()) return;
     if (AppCloud.hasRemoteChanges) {
