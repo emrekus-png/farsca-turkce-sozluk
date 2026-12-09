@@ -284,7 +284,7 @@
   }
   function checkForUpdate(manual) {
     const msg = $('#appUpdateMsg');
-    if (msg) msg.textContent = 'Güncelleme kontrol ediliyor…';
+    if (msg) msg.textContent = 'G\u00fcncelleme kontrol ediliyor\u2026';
     const controller = (typeof AbortController !== 'undefined') ? new AbortController() : null;
     const timer = setTimeout(function () { if (controller) controller.abort(); }, 8000);
     const opts = { cache: 'no-store' };
@@ -2438,78 +2438,88 @@
   }
 
   // Kuyruktaki kelimeleri gönder, onaylı kelimeleri çek, arayüzü yenile.
+  let syncInFlight = null;
   function syncCloud(force) {
-    if (!window.AppCloud || !AppCloud.isReady()) {
-      if (force) toast('Bulut ba\u011flant\u0131s\u0131 haz\u0131r de\u011fil (ayarlar\u0131 / interneti kontrol edin).');
-      return Promise.resolve(false);
+    if (syncInFlight) {
+      // Manuel (force) cagri mevcut senkronu beklesin; otomatik olan ust uste binmesin.
+      if (force) return syncInFlight.then(function () { return syncCloud(true); }, function () { return syncCloud(true); });
+      return syncInFlight;
     }
-    const writes = outbox.slice().map(function (item) {
-      try {
-        const send = (item.kind === 'fix' && AppCloud.submitSuggestion)
-          ? AppCloud.submitSuggestion(item)
-          : AppCloud.submit(item);
-        return send.then(function () {
-          outbox = outbox.filter(function (x) { return x.id !== item.id; });
-          saveOutbox();
-          return { ok: true };
-        }).catch(function (e) {
-          console.warn('AppCloud outbox write failed:', item && item.id, e);
-          return { ok: false, err: e };
-        });
-      } catch (e) { return Promise.resolve({ ok: false, err: e }); }
-    });
-    return Promise.all(writes).then(function (writeResults) {
-      const failed = (writeResults || []).filter(function (r) { return r && r.ok === false; }).length;
-      if (force && failed) toast(failed + ' bekleyen kay\u0131t g\u00f6nderilemedi (sonra tekrar denenecek).');
-      try { return AppCloud.pull(!!force); } catch (e) { return Promise.reject(e); }
-    }).then(function (list) {
-      if (Array.isArray(list)) {
-        approvedCloud = list;
-        save(KEYS.cloud, list);
-        const approvedIds = new Set(list.map(function (x) { return x.wordId || x.id; }));
-        submittedIds = submittedIds.filter(function (id) { return !approvedIds.has(id); });
-        saveSubmitted();
+    const run = (function () {
+      if (!window.AppCloud || !AppCloud.isReady()) {
+        if (force) toast('Bulut ba\u011flant\u0131s\u0131 haz\u0131r de\u011fil (ayarlar\u0131 / interneti kontrol edin).');
+        return Promise.resolve(false);
       }
-      try {
-        return Promise.all([
-          (function () { try { return AppCloud.pullHiddenSeeds ? AppCloud.pullHiddenSeeds() : null; } catch (e) { return null; } })(),
-          (function () { try { return AppCloud.pullResolvedSuggestions ? AppCloud.pullResolvedSuggestions() : null; } catch (e) { return null; } })(),
-          (function () { try { return AppCloud.pullStories ? AppCloud.pullStories(!!force) : null; } catch (e) { return null; } })()
-        ]);
-      } catch (e) { return [null, null, null]; }
-    }).then(function (cloudMeta) {
-      const hidden = (cloudMeta && cloudMeta[0]) || null;
-      const resolved = (cloudMeta && cloudMeta[1]) || null;
-      const stories = (cloudMeta && cloudMeta[2]) || null;
-      if (Array.isArray(hidden) && hidden.length) {
-        hiddenSeeds = Array.from(new Set(hiddenSeeds.concat(hidden)));
-        saveHiddenSeeds();
-      }
-      if (Array.isArray(resolved) && resolved.length) {
-        const done = new Set(resolved);
-        const before = suggestedIds.length;
-        suggestedIds = suggestedIds.filter(function (id) { return !done.has(id); });
-        if (suggestedIds.length !== before) saveSuggested();
-        const outBefore = outbox.length;
-        outbox = outbox.filter(function (x) { return !(x.kind === 'fix' && done.has(x.suggestionKey)); });
-        if (outbox.length !== outBefore) saveOutbox();
-      }
-      if (Array.isArray(stories)) {
-        cloudStories = stories;
-        save('fatr.stories.v1', stories);
-      }
-      refreshPool();
-      refreshStories();
-      renderResults();
-      renderFavorites();
-      if (cloudAuthed) renderCloudAdmin();
-      if (force) toast('Senkron tamamland\u0131 (' + (approvedCloud || []).length + ' kelime).');
-      return true;
-    }).catch(function (e) {
-      console.warn('syncCloud failed:', e);
-      if (force) toast(friendlyCloudError(e, 'Senkronizasyon ba\u015far\u0131s\u0131z'));
-      return false;
-    });
+      const writes = outbox.slice().map(function (item) {
+        try {
+          const send = (item.kind === 'fix' && AppCloud.submitSuggestion)
+            ? AppCloud.submitSuggestion(item)
+            : AppCloud.submit(item);
+          return send.then(function () {
+            outbox = outbox.filter(function (x) { return x.id !== item.id; });
+            saveOutbox();
+            return { ok: true };
+          }).catch(function (e) {
+            console.warn('AppCloud outbox write failed:', item && item.id, e);
+            return { ok: false, err: e };
+          });
+        } catch (e) { return Promise.resolve({ ok: false, err: e }); }
+      });
+      return Promise.all(writes).then(function (writeResults) {
+        const failed = (writeResults || []).filter(function (r) { return r && r.ok === false; }).length;
+        if (force && failed) toast(failed + ' bekleyen kay\u0131t g\u00f6nderilemedi (sonra tekrar denenecek).');
+        try { return AppCloud.pull(!!force); } catch (e) { return Promise.reject(e); }
+      }).then(function (list) {
+        if (Array.isArray(list)) {
+          approvedCloud = list;
+          save(KEYS.cloud, list);
+          const approvedIds = new Set(list.map(function (x) { return x.wordId || x.id; }));
+          submittedIds = submittedIds.filter(function (id) { return !approvedIds.has(id); });
+          saveSubmitted();
+        }
+        try {
+          return Promise.all([
+            (function () { try { return AppCloud.pullHiddenSeeds ? AppCloud.pullHiddenSeeds() : null; } catch (e) { return null; } })(),
+            (function () { try { return AppCloud.pullResolvedSuggestions ? AppCloud.pullResolvedSuggestions() : null; } catch (e) { return null; } })(),
+            (function () { try { return AppCloud.pullStories ? AppCloud.pullStories(!!force) : null; } catch (e) { return null; } })()
+          ]);
+        } catch (e) { return [null, null, null]; }
+      }).then(function (cloudMeta) {
+        const hidden = (cloudMeta && cloudMeta[0]) || null;
+        const resolved = (cloudMeta && cloudMeta[1]) || null;
+        const stories = (cloudMeta && cloudMeta[2]) || null;
+        if (Array.isArray(hidden) && hidden.length) {
+          hiddenSeeds = Array.from(new Set(hiddenSeeds.concat(hidden)));
+          saveHiddenSeeds();
+        }
+        if (Array.isArray(resolved) && resolved.length) {
+          const done = new Set(resolved);
+          const before = suggestedIds.length;
+          suggestedIds = suggestedIds.filter(function (id) { return !done.has(id); });
+          if (suggestedIds.length !== before) saveSuggested();
+          const outBefore = outbox.length;
+          outbox = outbox.filter(function (x) { return !(x.kind === 'fix' && done.has(x.suggestionKey)); });
+          if (outbox.length !== outBefore) saveOutbox();
+        }
+        if (Array.isArray(stories)) {
+          cloudStories = stories;
+          save('fatr.stories.v1', stories);
+        }
+        refreshPool();
+        refreshStories();
+        renderResults();
+        renderFavorites();
+        if (cloudAuthed) renderCloudAdmin();
+        if (force) toast('Senkron tamamland\u0131 (' + (approvedCloud || []).length + ' kelime).');
+        return true;
+      }).catch(function (e) {
+        console.warn('syncCloud failed:', e);
+        if (force) toast(friendlyCloudError(e, 'Senkronizasyon ba\u015far\u0131s\u0131z'));
+        return false;
+      });
+    })();
+    syncInFlight = run.then(function (res) { syncInFlight = null; return res; }, function (err) { syncInFlight = null; return false; });
+    return syncInFlight;
   }
   // Firestore hatalarını kullanıcıya anlaşılır biçimde göster.
   function friendlyCloudError(e, action) {
@@ -3855,6 +3865,11 @@
   document.addEventListener('visibilitychange', function () {
     if (!document.hidden) syncCloud(false);
   });
+  window.addEventListener('focus', function () { syncCloud(false); });
+  // Uygulama acik kalirken diger cihazdaki silme/ekleme degisikliklerini yakala (15 sn).
+  setInterval(function () {
+    if (!document.hidden) syncCloud(false);
+  }, 15000);
 })();
 
 
