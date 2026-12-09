@@ -10,6 +10,7 @@
   const KEY_STORIES = 'fatr.stories.v1';
   const KEY_STORIES_REV = 'fatr.storiesRev.v1';
   const BATCH_SIZE = 500; // Firestore tek batch işlem sınırı
+  const IMPORT_BATCH_SIZE = 200; // toplu eklemede daha küçük parçalar: hızlı geri bildirim
 
   let auth = null;
   let store = null;
@@ -207,6 +208,18 @@
     });
   }
 
+  // Ucuz kontrol: yalnızca meta/words rev'ine bak; değiştiyse tam senkron gerekir.
+  // 15 sn'lik otomatik kontrolde 4 ayrı okuma yerine tek küçük okuma yapılır.
+  function hasRemoteChanges() {
+    if (!ready || !online()) return Promise.resolve(false);
+    const cachedRev = Number(load(KEY_REV, 0)) || 0;
+    return store.collection('meta').doc('words').get().then(function (d) {
+      const rev = Number((d.data() && d.data().rev) || 0) || 0;
+      if (rev === 0 && cachedRev === 0) return false;
+      return rev !== cachedRev;
+    }).catch(function () { return false; });
+  }
+
   function cachedStories() { return load(KEY_STORIES, []); }
 
   function bumpStoriesRevision() {
@@ -265,9 +278,11 @@
   function bumpRevision() {
     if (!ready || !admin || !online()) return Promise.resolve();
     const ref = store.collection('meta').doc('words');
+    // Eski kod set'ten sonra ayrıca get() yapıyordu; her yazmaya fazladan bir gidiş-dönüş
+    // ekliyordu. Yerel rev'i iyimser biçimde bir artırıp get()'i kaldırıyoruz.
+    const cachedRev = Number(load(KEY_REV, 0)) || 0;
     return ref.set({ rev: firebase.firestore.FieldValue.increment(1) }, { merge: true })
-      .then(function () { return ref.get(); })
-      .then(function (d) { save(KEY_REV, Number((d.data() && d.data().rev) || 1) || 1); })
+      .then(function () { save(KEY_REV, cachedRev + 1); })
       .catch(function (err) { console.warn('AppCloud bumpRevision:', err); }); // meta yazilamazsa senkronu kirma
   }
 
@@ -415,9 +430,60 @@
     if (!admin) return Promise.reject(new Error('Bu hesap yönetici değil'));
     const list = (items || []).filter(function (x) { return x && x.id; });
     if (!list.length) return Promise.resolve(0);
-    return list.reduce(function (chain, item) {
-      return chain.then(function () { return applySuggestion(item); });
-    }, Promise.resolve()).then(function () { return list.length; });
+    const resolved = [];
+    const hidden = [];
+    const wordOps = [];
+    const pendingDeletes = [];
+    list.forEach(function (doc) {
+      const suggested = clean((doc && doc.suggested) || {});
+      if (!suggested.fa || !suggested.tr) return;
+      resolved.push(suggestionKey(doc));
+      if (doc.targetSeed) {
+        const original = clean((doc && doc.original) || {});
+        const oldKey = String(doc.seedKey || (original.fa + '|' + original.tr));
+        if (original.fa !== suggested.fa || original.tr !== suggested.tr) hidden.push(oldKey);
+        wordOps.push({ set: docId(suggested), data: suggested });
+      } else {
+        const original = clean((doc && doc.original) || {});
+        const oldId = docId(String(doc.targetId || docId(original)));
+        const newId = docId(suggested);
+        if (oldId !== newId) wordOps.push({ del: oldId });
+        wordOps.push({ set: newId, data: suggested });
+      }
+      pendingDeletes.push(doc.id);
+    });
+    // Önceden her öneri tek tek yazılıyordu (çok yavaş). Şimdi toplu batch'ler.
+    return chunk(wordOps, 400).reduce(function (chain, part) {
+      return chain.then(function () {
+        const batch = store.batch();
+        part.forEach(function (op) {
+          if (op.del) batch.delete(store.collection('words').doc(op.del));
+          if (op.set) batch.set(store.collection('words').doc(op.set), Object.assign({}, op.data, {
+            updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+          }));
+        });
+        return batch.commit();
+      });
+    }, Promise.resolve()).then(function () {
+      return chunk(pendingDeletes, 400).reduce(function (chain, part) {
+        return chain.then(function () {
+          const batch = store.batch();
+          part.forEach(function (id) { batch.delete(store.collection('pending').doc(id)); });
+          return batch.commit();
+        });
+      }, Promise.resolve());
+    }).then(function () {
+      const tasks = [];
+      const rk = Array.from(new Set(resolved.filter(Boolean)));
+      if (rk.length) tasks.push(store.collection('meta').doc('words').set({
+        resolvedSuggestions: firebase.firestore.FieldValue.arrayUnion.apply(null, rk)
+      }, { merge: true }));
+      const hk = Array.from(new Set(hidden.filter(Boolean)));
+      if (hk.length) tasks.push(store.collection('meta').doc('hiddenSeeds').set({
+        keys: firebase.firestore.FieldValue.arrayUnion.apply(null, hk)
+      }, { merge: true }));
+      return Promise.all(tasks);
+    }).then(bumpRevision).then(function () { return list.length; });
   }
 
   function reject(id) {
@@ -430,9 +496,16 @@
   function rejectSuggestion(doc) {
     ensure();
     if (!admin) return Promise.reject(new Error('Bu hesap yönetici değil'));
-    return markSuggestionResolved(suggestionKey(doc)).then(function () {
-      return store.collection('pending').doc(doc.id).delete();
-    });
+    const key = suggestionKey(doc);
+    const batch = store.batch();
+    if (key) {
+      // Çözüldü işareti + pending silme tek batch'te: tek gidiş-dönüş, atomik.
+      batch.set(store.collection('meta').doc('words'), {
+        resolvedSuggestions: firebase.firestore.FieldValue.arrayUnion(key)
+      }, { merge: true });
+    }
+    batch.delete(store.collection('pending').doc(doc.id));
+    return batch.commit();
   }
 
   function rejectSuggestions(items) {
@@ -441,8 +514,13 @@
     const list = (items || []).filter(function (x) { return x && x.id; });
     if (!list.length) return Promise.resolve(0);
     const keys = Array.from(new Set(list.map(suggestionKey).filter(Boolean)));
-    return keys.reduce(function (chain, key) {
-      return chain.then(function () { return markSuggestionResolved(key); });
+    const metaRef = store.collection('meta').doc('words');
+    // Önceden her öneri için ayrı meta yazması yapılıyordu (N ardışık yazma).
+    // Şimdi tüm anahtarlar tek arrayUnion ile yazılıyor.
+    return chunk(keys, 400).reduce(function (chain, part) {
+      return chain.then(function () {
+        return metaRef.set({ resolvedSuggestions: firebase.firestore.FieldValue.arrayUnion.apply(null, part) }, { merge: true });
+      });
     }, Promise.resolve()).then(function () {
       return chunk(list, BATCH_SIZE).reduce(function (chain, part) {
         return chain.then(function () {
@@ -495,23 +573,34 @@
     ensure();
     if (!admin) return Promise.reject(new Error('Bu hesap yönetici değil'));
     const rows = (items || []).map(clean).filter(function (w) { return wordId(w) !== '::'; });
-    if (!rows.length) return Promise.resolve(0);
-    const parts = chunk(rows, BATCH_SIZE);
+    if (!rows.length) return Promise.resolve({ count: 0, ids: [] });
+    const parts = chunk(rows, IMPORT_BATCH_SIZE);
     let done = 0;
+    // Yavaş/kararsız bağlantıda bir parça başarısız olursa bir kez daha dene.
+    const writePart = function (part, tries) {
+      const batch = store.batch();
+      part.forEach(function (w) {
+        batch.set(store.collection('words').doc(docId(w)), Object.assign({}, w, {
+          updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+        }));
+      });
+      return batch.commit().catch(function (err) {
+        if (tries <= 1) throw err;
+        return new Promise(function (res) { setTimeout(res, 1200); }).then(function () { return writePart(part, tries - 1); });
+      });
+    };
     return parts.reduce(function (chain, part) {
       return chain.then(function () {
-        const batch = store.batch();
-        part.forEach(function (w) {
-          batch.set(store.collection('words').doc(docId(w)), Object.assign({}, w, {
-            updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
-          }));
-        });
-        return batch.commit().then(function () {
+        // Parça başlamadan da haber ver: "0/1"de donmuş gibi görünmesin.
+        if (typeof onProgress === 'function') onProgress(done, rows.length, parts.length);
+        return writePart(part, 2).then(function () {
           done += part.length;
           if (typeof onProgress === 'function') onProgress(done, rows.length, parts.length);
         });
       });
-    }, Promise.resolve()).then(bumpRevision).then(function () { return rows.length; });
+    }, Promise.resolve()).then(bumpRevision).then(function () {
+      return { count: rows.length, ids: rows.map(function (w) { return { id: docId(w), wordId: wordId(w) }; }) };
+    });
   }
 
   function updateApproved(id, data) {
@@ -609,6 +698,7 @@
     signIn: signIn,
     signOut: signOut,
     pull: pull,
+    hasRemoteChanges: hasRemoteChanges,
     cached: cached,
     submit: submit,
     submitSuggestion: submitSuggestion,

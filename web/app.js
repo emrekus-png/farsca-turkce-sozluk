@@ -2179,23 +2179,38 @@
         AppCloud.replaceApproved(editingLocal.docId || '', data).then(function (res) {
           applyLocalOverride(wasSeed ? 'Gömülü kelime düzeltildi ve buluta yazıldı.' : 'Kelime güncellendi.', res);
           toast(wasSeed ? 'Gömülü kelime düzeltildi' : 'Kelime güncellendi');
-          syncCloud(true);
         }).catch(function (e) { $('#addOneMsg').textContent = e.message || 'Bulut hatası'; });
       } catch (e) { $('#addOneMsg').textContent = e.message || 'Bağlantı hatası'; }
       return;
     }
 
     if (cloudAuthed && isAdmin && window.AppCloud) {
-      $('#addOneMsg').textContent = 'Buluta yazılıyor…';
+      // Önce yerelde göster (anında geri bildirim), buluta yazmayı arkada yap.
+      // Yazma başarısız olursa yerel kayıt geri alınır ve form eski hâline döner.
+      upsert([entry], true);
+      clearForm();
+      $('#addOneMsg').textContent = 'Eklendi: ' + fa + ' — ' + tr + ' · Buluta yazılıyor…';
+      toast('Kelime eklendi');
+      const revert = function () {
+        custom = custom.filter(function (x) { return x.id !== entry.id; });
+        saveCustom();
+        refreshPool();
+        renderResults();
+        renderFavorites();
+        $('#newFa').value = fa; $('#newTr').value = tr; $('#newPron').value = pron;
+        $('#newPos').value = pos; $('#newExFa').value = exFa; $('#newExTr').value = exTr;
+      };
       try {
         AppCloud.upsertApproved([{ fa: fa, tr: tr, pron: pron, pos: pos, cat: '', exFa: exFa, exTr: exTr }]).then(function () {
-          upsert([entry], true);
-          clearForm();
           $('#addOneMsg').textContent = 'Onaylı olarak eklendi: ' + fa + ' — ' + tr;
-          toast('Kelime onaylı eklendi');
-          syncCloud(true);
-        }).catch(function (e) { $('#addOneMsg').textContent = e.message || 'Bulut hatası'; });
-      } catch (e) { $('#addOneMsg').textContent = e.message || 'Bağlantı hatası'; }
+        }).catch(function (e) {
+          revert();
+          $('#addOneMsg').textContent = friendlyCloudError(e, 'Kelime buluta yazılamadı');
+        });
+      } catch (e) {
+        revert();
+        $('#addOneMsg').textContent = friendlyCloudError(e, 'Kelime buluta yazılamadı');
+      }
       return;
     }
 
@@ -2439,10 +2454,12 @@
 
   // Kuyruktaki kelimeleri gönder, onaylı kelimeleri çek, arayüzü yenile.
   let syncInFlight = null;
+  let syncNeedForce = false;
   function syncCloud(force) {
     if (syncInFlight) {
-      // Manuel (force) cagri mevcut senkronu beklesin; otomatik olan ust uste binmesin.
-      if (force) return syncInFlight.then(function () { return syncCloud(true); }, function () { return syncCloud(true); });
+      // Çalışan senkron varken yeni istek üst üste binmesin. Manuel istek geldiyse
+      // bitince TEK bir zorunlu çekiş yapılır (eskiden iç içe ikinci çekiş yapılıyordu).
+      if (force) syncNeedForce = true;
       return syncInFlight;
     }
     const run = (function () {
@@ -2518,7 +2535,15 @@
         return false;
       });
     })();
-    syncInFlight = run.then(function (res) { syncInFlight = null; return res; }, function (err) { syncInFlight = null; return false; });
+    syncInFlight = run.then(function (res) {
+      syncInFlight = null;
+      if (syncNeedForce) { syncNeedForce = false; return syncCloud(true); }
+      return res;
+    }, function () {
+      syncInFlight = null;
+      if (syncNeedForce) { syncNeedForce = false; return syncCloud(true); }
+      return false;
+    });
     return syncInFlight;
   }
   // Firestore hatalarını kullanıcıya anlaşılır biçimde göster.
@@ -2875,26 +2900,44 @@
           apply.type = 'button';
           apply.addEventListener('click', function () {
             apply.disabled = true;
+            // Anında listeden çıkar; bulut işlemi arkada tamamlanır.
+            item.remove();
+            pendingSuggestions = pendingSuggestions.filter(function (x) { return x.id !== w.id; });
+            $('#btnSuggestionApplyAll').disabled = !pendingSuggestions.length;
+            $('#btnSuggestionRejectAll').disabled = !pendingSuggestions.length;
             try {
               AppCloud.applySuggestion(w).then(function () {
                 toast('Öneri uygulandı');
-                syncCloud(true);
+                syncCloud(false);
+              }).catch(function (e) {
+                alert(e.message || 'Uygulama hatası');
                 renderCloudSuggestions();
-              }).catch(function (e) { apply.disabled = false; alert(e.message || 'Uygulama hatası'); });
-            } catch (e) { apply.disabled = false; alert(e.message || 'Uygulama hatası'); }
+              });
+            } catch (e) { alert(e.message || 'Uygulama hatası'); renderCloudSuggestions(); }
           });
           const no = el('button', 'cloud-btn danger', 'Reddet');
           no.type = 'button';
           no.addEventListener('click', function () {
             if (!confirm('Bu düzeltme önerisi reddedilecek. Emin misin?')) return;
             no.disabled = true;
+            // Anında listeden çıkar; bulut işlemi arkada tamamlanır.
+            const key = w.suggestionKey || w.targetId || w.id;
+            item.remove();
+            pendingSuggestions = pendingSuggestions.filter(function (x) { return x.id !== w.id; });
+            $('#btnSuggestionApplyAll').disabled = !pendingSuggestions.length;
+            $('#btnSuggestionRejectAll').disabled = !pendingSuggestions.length;
             try {
               AppCloud.rejectSuggestion(w).then(function () {
+                suggestedIds = suggestedIds.filter(function (id) { return id !== key; });
+                saveSuggested();
+                outbox = outbox.filter(function (x) { return !(x.kind === 'fix' && x.suggestionKey === key); });
+                saveOutbox();
                 toast('Öneri reddedildi');
-                syncCloud();
+              }).catch(function (e) {
+                alert(e.message || 'Silme hatası');
                 renderCloudSuggestions();
-              }).catch(function (e) { no.disabled = false; alert(e.message || 'Silme hatası'); });
-            } catch (e) { no.disabled = false; alert(e.message || 'Silme hatası'); }
+              });
+            } catch (e) { alert(e.message || 'Silme hatası'); renderCloudSuggestions(); }
           });
           actions.append(apply, no);
           item.appendChild(actions);
@@ -2971,14 +3014,23 @@
       del.type = 'button';
       del.addEventListener('click', function () {
         if (!confirm('"' + w.tr + '" silinecek. Emin misin?')) return;
+        // Anında yerelden kaldır; bulut silme arkada tamamlanır, hata olursa geri konur.
+        removeFromApprovedCloud(w);
+        removeWordEverywhere(w);
+        renderCloudWords();
+        toast('Kelime buluttan ve cihazdan silindi');
+        const restore = function () {
+          approvedCloud.push(w);
+          save(KEYS.cloud, approvedCloud);
+          refreshPool(); renderResults(); renderFavorites();
+          renderCloudWords();
+        };
         try {
-          AppCloud.deleteApproved(w.id).then(function () {
-            removeFromApprovedCloud(w);
-            removeWordEverywhere(w);
-            renderCloudWords();
-            toast('Kelime buluttan ve cihazdan silindi');
-          }).catch(function (e) { alert(friendlyCloudError(e, 'Kelime silinemedi')); });
-        } catch (e) { alert(friendlyCloudError(e, 'Kelime silinemedi')); }
+          AppCloud.deleteApproved(w.id).catch(function (e) {
+            restore();
+            alert(friendlyCloudError(e, 'Kelime silinemedi'));
+          });
+        } catch (e) { restore(); alert(friendlyCloudError(e, 'Kelime silinemedi')); }
       });
       row.actions.append(edit, del);
       frag.appendChild(row.item);
@@ -3036,14 +3088,23 @@
         del.type = 'button';
         del.addEventListener('click', function () {
           if (!confirm('"' + w.tr + '" silinecek. Emin misin?')) return;
+          // Anında yerelden kaldır; bulut silme arkada tamamlanır, hata olursa geri konur.
+          removeFromApprovedCloud(w);
+          removeWordEverywhere(w);
+          renderCloudWords();
+          toast('Kelime silindi');
+          const restore = function () {
+            approvedCloud.push(w);
+            save(KEYS.cloud, approvedCloud);
+            refreshPool(); renderResults(); renderFavorites();
+            renderCloudWords();
+          };
           try {
-            AppCloud.deleteApproved(w.id).then(function () {
-              removeFromApprovedCloud(w);
-              removeWordEverywhere(w);
-              renderCloudWords();
-              toast('Kelime silindi');
-            }).catch(function (e) { alert(friendlyCloudError(e, 'Kelime silinemedi')); });
-          } catch (e) { alert(friendlyCloudError(e, 'Kelime silinemedi')); }
+            AppCloud.deleteApproved(w.id).catch(function (e) {
+              restore();
+              alert(friendlyCloudError(e, 'Kelime silinemedi'));
+            });
+          } catch (e) { restore(); alert(friendlyCloudError(e, 'Kelime silinemedi')); }
         });
         row.actions.appendChild(del);
         wrap.appendChild(row.item);
@@ -3094,20 +3155,25 @@
     btn.disabled = true;
     if (selBtn) selBtn.disabled = true;
     $('#cloudStatus').textContent = list.length + ' kelime siliniyor…';
+    // Önce yerelde kaldır (anında), bulut silme arkada; hata olursa liste yeniden çekilir.
+    removeFromApprovedCloud(list);
+    list.forEach(function (w) { cloudSelectedIds.delete(cloudWordId(w)); });
+    cloudDeleteTargets = [];
+    removeWordsEverywhere(list, true);
+    refreshPool();
+    renderFavorites();
+    renderCloudWords();
     try {
       AppCloud.deleteApprovedMany(list.map(function (w) { return w.id; })).then(function (n) {
-        removeFromApprovedCloud(list);
-        list.forEach(function (w) { cloudSelectedIds.delete(cloudWordId(w)); });
-        cloudDeleteTargets = [];
-        removeWordsEverywhere(list, true);
-        refreshPool();
-        renderFavorites();
-        renderCloudWords();
         toast(n + ' kelime silindi (yedek indirildi)');
+        $('#cloudStatus').textContent = n + ' kelime silindi';
+        btn.disabled = false;
+        updateCloudSelectionBar();
       }).catch(function (e) {
         $('#cloudStatus').textContent = friendlyCloudError(e, 'Kelimeler silinemedi');
         btn.disabled = false;
         updateCloudSelectionBar();
+        syncCloud(true);
       });
     } catch (e) {
       $('#cloudStatus').textContent = friendlyCloudError(e, 'Kelimeler silinemedi');
@@ -3288,15 +3354,26 @@
     const skipped = lastImportSkipped ? ' · ' + lastImportSkipped + ' satır atlandı' : '';
     const deduped = items.length - plain.length;
     const dupMsg = deduped ? ' · ' + deduped + ' tekrar atlandı' : '';
-    $('#importMsg').textContent = 'Buluta yazılıyor… 0/' + Math.ceil(plain.length / 500) + ' parça';
+    const totalParts = Math.max(1, Math.ceil(plain.length / 200));
+    $('#importMsg').textContent = 'Buluta yazılıyor… 0/' + totalParts + ' parça (0/' + plain.length + ' kelime)';
     try {
       AppCloud.upsertApproved(plain, function (done, total, parts) {
-        $('#importMsg').textContent = 'Buluta yazılıyor… ' + Math.ceil(done / 500) + '/' + parts + ' parça (' + done + '/' + total + ')';
-      }).then(function () {
+        $('#importMsg').textContent = 'Buluta yazılıyor… ' + Math.ceil(done / 200) + '/' + parts + ' parça (' + done + '/' + total + ' kelime)';
+      }).then(function (res) {
+        // Yeni kelimeleri yerel listeye de ekle; tüm sözlüğü yeniden indirmeye gerek yok.
+        const ids = (res && res.ids) || [];
+        const byId = new Map(approvedCloud.map(function (w) { return [w.docId || w.id, w]; }));
+        plain.forEach(function (x, i) {
+          const meta = ids[i] || {};
+          const id = meta.id || (x.fa + '::' + x.tr);
+          byId.set(id, Object.assign({}, x, { id: id, docId: id, wordId: meta.wordId || (x.fa + '::' + x.tr) }));
+        });
+        approvedCloud = Array.from(byId.values());
+        save(KEYS.cloud, approvedCloud);
+        refreshPool(); renderResults(); renderFavorites();
         $('#importMsg').textContent = plain.length + ' kelime buluta eklendi' + dupMsg + skipped + '.';
         closeSheet('importSheet');
         toast(plain.length + ' kelime buluta eklendi');
-        syncCloud(true);
       }).catch(function (e) { $('#importMsg').textContent = e.message || 'Hata'; });
     } catch (e) { $('#importMsg').textContent = e.message || 'Hata'; }
   }
@@ -3867,8 +3944,15 @@
   });
   window.addEventListener('focus', function () { syncCloud(false); });
   // Uygulama acik kalirken diger cihazdaki silme/ekleme degisikliklerini yakala (15 sn).
+  // Her turda once yalnizca rev kontrol edilir; degismediyse hicbir sey indirilmez.
   setInterval(function () {
-    if (!document.hidden) syncCloud(false);
+    if (document.hidden) return;
+    if (!window.AppCloud || !AppCloud.isReady()) return;
+    if (AppCloud.hasRemoteChanges) {
+      AppCloud.hasRemoteChanges().then(function (changed) { if (changed) syncCloud(false); });
+    } else {
+      syncCloud(false);
+    }
   }, 15000);
 })();
 
