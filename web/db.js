@@ -15,8 +15,15 @@
   const KEY_TOMBSTONES = 'fatr.tombstones.v1';
   // Gömülü seed paketi bu tarihten önceki veriyi temsil eder.
   // İlk kurulumda seed yerel önbelleğe yüklenir; buluttan yalnızca bu tarihten
-  // sonraki değişiklikler (delta) çekilir.
+  // sonraki değişiklikler (delta) çekilir. Tarih data/seed-meta.json içindedir
+  // ve embed-dictionary.js tarafından window.SEED_META olarak gömülür.
+  // dictionary.js, db.js'ten sonra yüklendiği için değer çalışma anında okunur.
   const BUNDLED_SEED_AT_MS = Date.parse('2026-01-01T00:00:00Z');
+  function embeddedSeedAtMs() {
+    const raw = (typeof window !== 'undefined' && window.SEED_META && window.SEED_META.embeddedTimestamp) || '';
+    const ms = raw ? Date.parse(raw) : NaN;
+    return Number.isFinite(ms) && ms > 0 ? ms : 0;
+  }
   const BATCH_SIZE = 500; // Firestore tek batch işlem sınırı
   const IMPORT_BATCH_SIZE = 200; // toplu eklemede daha küçük parçalar: hızlı geri bildirim
 
@@ -341,10 +348,13 @@
     }).filter(function (w) { return wordId(w) !== '::'; });
     save(KEY_CLOUD, list);
     save(KEY_BOOTSTRAP, 'seeded');
-    // Seed paketi tam sözlükse (büyük paket) sadece bundle tarihinden sonraki deltayı çek.
-    // Küçük gömülü paket varsa: bir kez tam senkron gerekir; sonrası delta ile devam eder.
+    // Paket kendi tarih damgasını taşıyorsa (embeddedTimestamp) ya da tam sözlükse
+    // yalnızca bu tarihten sonraki deltayı çek: ilk kurulumda paketteki kelimeler
+    // için gereksiz tam bulut okuması yapılmaz. Küçük/eski pakette bir kez tam
+    // senkron gerekir; sonrası delta ile devam eder.
     if (!Number(load(KEY_WORDS_SYNC, 0))) {
-      if (list.length >= 5000) save(KEY_WORDS_SYNC, BUNDLED_SEED_AT_MS);
+      const embeddedAt = embeddedSeedAtMs();
+      if (embeddedAt || list.length >= 5000) save(KEY_WORDS_SYNC, embeddedAt || BUNDLED_SEED_AT_MS);
       else save(KEY_WORDS_SYNC, 0);
     }
     return list;

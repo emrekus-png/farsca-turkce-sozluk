@@ -5,6 +5,7 @@ const path = require('path');
 
 const root = path.resolve(__dirname, '..');
 const src = path.join(root, 'data', 'dictionary.json');
+const metaSrc = path.join(root, 'data', 'seed-meta.json');
 const dest = path.join(root, 'web', 'dictionary.js');
 const conjSrc = path.join(root, 'data', 'conjugations.json');
 const conjDest = path.join(root, 'web', 'conjugations.js');
@@ -36,8 +37,21 @@ const banner = [
   '',
 ].join('\n');
 
+let seedMeta = {};
+try {
+  seedMeta = JSON.parse(fs.readFileSync(metaSrc, 'utf8')) || {};
+} catch (e) {
+  seedMeta = {};
+}
+const embeddedTimestamp = String(seedMeta.embeddedTimestamp || '').trim();
+const meta = embeddedTimestamp ? { embeddedTimestamp } : {};
+
 fs.mkdirSync(path.dirname(dest), { recursive: true });
-fs.writeFileSync(dest, `${banner}window.SEED_DICTIONARY = ${JSON.stringify(clean)};\n`, 'utf8');
+fs.writeFileSync(
+  dest,
+  `${banner}window.SEED_META = ${JSON.stringify(meta)};\nwindow.SEED_DICTIONARY = ${JSON.stringify(clean)};\n`,
+  'utf8',
+);
 console.log(`OK: ${clean.length} kelime -> ${path.relative(root, dest)}`);
 
 const conj = JSON.parse(fs.readFileSync(conjSrc, 'utf8'));

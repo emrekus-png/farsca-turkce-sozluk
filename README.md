@@ -1,6 +1,6 @@
 # Farsça ↔ Türkçe Sözlük (APK)
 
-Çevrimdışı çalışan, çift yönlü, kişiselleştirilebilir sözlük uygulaması. 734 kelimelik gömülü sözlükle gelir; kendi kelime listeni JSON/CSV olarak içe aktarabilirsin.
+Çevrimdışı çalışan, çift yönlü, kişiselleştirilebilir sözlük uygulaması. 12.172 kelimelik gömülü sözlükle gelir; kendi kelime listeni JSON/CSV olarak içe aktarabilirsin.
 
 ## Özellikler
 
