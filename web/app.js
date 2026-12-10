@@ -3073,19 +3073,42 @@
     cloudVisibleWords = [];
     cloudRenderedWords = [];
 
-    const groups = new Map();
-    all.forEach(function (w) {
-      const key = normFaStrict(w.fa);
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key).push(w);
+    // Tekrar grupları iki ölçütün birleşimi:
+    // 1) Aynı Farsça yazım (harf farkı gözetilir; aynı yazımın farklı anlamları da girer).
+    // 2) Aynı anlam + yazım varyantı (hareke/hamza/madde farkı: تأمین/تامین, سبُک/سبک).
+    // İki ölçüt birleştirilir; böylece aynı kelime iki kez listelenmez ve bağlantılı
+    // kayıtlar tek grupta toplanır. Tek liste hâlinde gösterilir.
+    const uf = all.map(function (_, i) { return i; });
+    const findRoot = function (i) {
+      while (uf[i] !== i) { uf[i] = uf[uf[i]]; i = uf[i]; }
+      return i;
+    };
+    const join = function (a, b) {
+      a = findRoot(a); b = findRoot(b);
+      if (a !== b) uf[b] = a;
+    };
+    const firstByKey = new Map();
+    const link = function (key, i) {
+      if (firstByKey.has(key)) join(firstByKey.get(key), i);
+      else firstByKey.set(key, i);
+    };
+    all.forEach(function (w, i) {
+      link('yazim:' + normFaStrict(w.fa), i);
+      link('anlam:' + normFa(w.fa) + '::' + normTr(w.tr), i);
     });
-    const dupGroups = Array.from(groups.values()).filter(function (g) { return g.length > 1; });
+    const grouped = new Map();
+    all.forEach(function (w, i) {
+      const root = findRoot(i);
+      if (!grouped.has(root)) grouped.set(root, []);
+      grouped.get(root).push(w);
+    });
+    const dupGroups = Array.from(grouped.values()).filter(function (g) { return g.length > 1; });
 
     const totalDup = dupGroups.reduce(function (n, g) { return n + g.length; }, 0);
     $('#cloudStatus').textContent = AppCloud.currentUser() + ' · ' + dupGroups.length + ' tekrar grubu (' + totalDup + ' kayıt)';
 
     if (!dupGroups.length) {
-      box.appendChild(el('div', 'cloud-empty', 'Aynı Farsça yazıma sahip tekrar bulunamadı.'));
+      box.appendChild(el('div', 'cloud-empty', 'Tekrar bulunamadı (aynı yazım veya aynı anlam).'));
       updateCloudSelectionBar();
       return;
     }
@@ -3101,6 +3124,9 @@
       group.forEach(function (w) {
         cloudRenderedWords.push(w);
         const row = cloudItem(w, true);
+        const edit = el('button', 'cloud-btn', 'Düzenle');
+        edit.type = 'button';
+        edit.addEventListener('click', function () { openCloudEdit(w); });
         const del = el('button', 'cloud-btn danger', 'Sil');
         del.type = 'button';
         del.addEventListener('click', function () {
@@ -3123,7 +3149,7 @@
             });
           } catch (e) { restore(); alert(friendlyCloudError(e, 'Kelime silinemedi')); }
         });
-        row.actions.appendChild(del);
+        row.actions.append(edit, del);
         wrap.appendChild(row.item);
       });
       frag.appendChild(wrap);
@@ -3349,7 +3375,8 @@
         $('#cloudEditMsg').textContent = '';
         closeSheet('cloudEditSheet');
         toast('Güncellendi');
-        openCloudAdmin();
+        // Düzenleme hangi sekmede yapıldıysa orada kal (tekrarlar listesi dahil).
+        renderCloudAdmin();
       }).catch(function (e) { $('#cloudEditMsg').textContent = e.message || 'Hata'; });
     } catch (e) { $('#cloudEditMsg').textContent = e.message || 'Hata'; }
   }
@@ -3815,7 +3842,24 @@
       clearCloudSelection();
       cloudDupMode = !cloudDupMode;
       cloudShowAll = false;
-      if (cloudTab === 'words') renderCloudWords();
+      if (cloudTab !== 'words') return;
+      if (!cloudDupMode) { renderCloudWords(); return; }
+      // Taramadan önce sunucudaki güncel listeyi al. Rev değişmediyse yerel
+      // önbellek anında döner; değiştiyse tam liste yeniden çekilir.
+      $('#cloudStatus').textContent = 'Kelime listesi tazeleniyor…';
+      let refresh;
+      try { refresh = AppCloud.pull(false); } catch (e) { refresh = Promise.reject(e); }
+      refresh.then(function (list) {
+        if (Array.isArray(list)) {
+          approvedCloud = list;
+          save(KEYS.cloud, list);
+          refreshPool();
+        }
+        renderCloudWords();
+      }).catch(function () {
+        renderCloudWords();
+        toast('Sunucuya ulaşılamadı; yerel listedeki tekrarlar tarandı.');
+      });
     });
 
     function exportCloudRows() {
