@@ -1,4 +1,4 @@
-/* Firebase Firestore katmanı — çevrimdışı önbellek + onay kuyruğu */
+﻿/* Firebase Firestore katmanı — çevrimdışı önbellek + onay kuyruğu */
 (function () {
   'use strict';
 
@@ -9,6 +9,14 @@
   const KEY_RESOLVED = 'fatr.resolvedSuggestions.v1';
   const KEY_STORIES = 'fatr.stories.v1';
   const KEY_STORIES_REV = 'fatr.storiesRev.v1';
+  const KEY_WORDS_SYNC = 'fatr.words.syncAt.v1';
+  const KEY_STORIES_SYNC = 'fatr.stories.syncAt.v1';
+  const KEY_BOOTSTRAP = 'fatr.bootstrap.v1';
+  const KEY_TOMBSTONES = 'fatr.tombstones.v1';
+  // Gömülü seed paketi bu tarihten önceki veriyi temsil eder.
+  // İlk kurulumda seed yerel önbelleğe yüklenir; buluttan yalnızca bu tarihten
+  // sonraki değişiklikler (delta) çekilir.
+  const BUNDLED_SEED_AT_MS = Date.parse('2026-01-01T00:00:00Z');
   const BATCH_SIZE = 500; // Firestore tek batch işlem sınırı
   const IMPORT_BATCH_SIZE = 200; // toplu eklemede daha küçük parçalar: hızlı geri bildirim
 
@@ -65,6 +73,19 @@
     return out;
   }
 
+  function tsToMs(v) {
+    if (!v) return 0;
+    if (typeof v === 'number') return v;
+    if (typeof v.toMillis === 'function') return v.toMillis();
+    if (typeof v.seconds === 'number') return (v.seconds * 1000) + Math.floor((v.nanoseconds || 0) / 1e6);
+    var d = Date.parse(v);
+    return isNaN(d) ? 0 : d;
+  }
+
+  function isDeletedDoc(raw) {
+    return !!(raw && (raw.deleted === true || raw.deleted === 1 || raw.deleted === 'true'));
+  }
+
   function fromDoc(doc) {
     const raw = doc.data() || {};
     const d = clean(raw);
@@ -74,7 +95,7 @@
     Object.keys(raw).forEach(function (k) { if (!(k in d)) extra[k] = raw[k]; });
     // Eski kayıtların doc.id'si fa::tr idi, yeniler sanitize docId.
     // İkisini de tutuyoruz ki tekrar kontrolü ve silme güvenilir olsun.
-    return Object.assign({ id: doc.id, wordId: wid, docId: doc.id, legacyId: wid }, extra, d);
+    return Object.assign({ id: doc.id, wordId: wid, docId: doc.id, legacyId: wid, deleted: !!raw.deleted, updatedAtMs: tsToMs(raw.updatedAt) }, extra, d);
   }
 
   function storyId(s) {
@@ -100,7 +121,10 @@
 
   function fromStoryDoc(doc) {
     const raw = doc.data() || {};
-    return Object.assign(cleanStory(Object.assign({}, raw, { id: doc.id })), { id: doc.id });
+    const out = Object.assign(cleanStory(Object.assign({}, raw, { id: doc.id })), { id: doc.id });
+    out.updatedAtMs = tsToMs(raw.updatedAt);
+    out.deleted = !!raw.deleted;
+    return out;
   }
 
   function ensure() {
@@ -134,6 +158,11 @@
       try {
         store.settings({ experimentalForceLongPolling: true, merge: true });
       } catch (e) { /* eski SDK sürümü desteklemiyorsa yok say */ }
+      // Kalıcı yerel önbellek: kota ve çevrimdışı kullanım için.
+      try {
+        var p = store.enablePersistence({ synchronizeTabs: false });
+        if (p && typeof p.catch === 'function') p.catch(function () {});
+      } catch (e) { /* desteklenmiyor/çoklu sekme: yok say */ }
       ready = true;
       auth.onAuthStateChanged(function (u) {
         user = u || null;
@@ -236,31 +265,162 @@
     return auth.signOut().then(function () { user = null; }).catch(function () { user = null; });
   }
 
-  // Kelime listesi değişmediyse 10 bin dokümanı yeniden indirme.
-  // force = true ise (Senkronize et düğmesi) her zaman tam çekiş yap.
+  function cacheKey(w) {
+    return String((w && (w.docId || w.id || w.wordId)) || wordId(w || {}));
+  }
+
+  function rememberTombstone(keys) {
+    const list = (keys || []).filter(Boolean).map(String);
+    if (!list.length) return;
+    const set = new Set(load(KEY_TOMBSTONES, []));
+    list.forEach(function (k) { set.add(k); });
+    save(KEY_TOMBSTONES, Array.from(set).slice(-8000));
+  }
+
+  function forgetTombstone(keys) {
+    const list = (keys || []).filter(Boolean).map(String);
+    if (!list.length) return;
+    const set = new Set(load(KEY_TOMBSTONES, []));
+    let changed = false;
+    list.forEach(function (k) { if (set.delete(k)) changed = true; });
+    if (changed) save(KEY_TOMBSTONES, Array.from(set));
+  }
+  function mergeDelta(local, docs, options) {
+    const opts = options || {};
+    const byKey = new Map();
+    (local || []).forEach(function (w) {
+      if (!w) return;
+      const k = cacheKey(w);
+      if (!k) return;
+      byKey.set(k, w);
+    });
+    (docs || []).forEach(function (raw) {
+      const k = cacheKey(raw);
+      if (!k) return;
+      if (raw && raw.deleted) {
+        byKey.delete(k);
+        // Eski kimlik biçimiyle kalmış kopyayı da temizle.
+        const legacy = String(raw.legacyId || raw.wordId || '');
+        if (legacy && legacy !== k) byKey.delete(legacy);
+        rememberTombstone([k, legacy]);
+        return;
+      }
+      const cleanDoc = Object.assign({}, raw);
+      delete cleanDoc.deleted;
+      delete cleanDoc.updatedAtMs;
+      forgetTombstone([k, cleanDoc.legacyId, cleanDoc.wordId]);
+      byKey.set(k, cleanDoc);
+    });
+    let list = Array.from(byKey.values());
+    // İlk bootstrap'ta gömülü seed ile bulut deltası üst üste binebilir;
+    // aynı kelimeyi (fa+tr) tekilleştir.
+    const seen = new Set();
+    list = list.filter(function (w) {
+      const k = wordId(w);
+      if (!k || k === '::') return false;
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+    if (opts.sort !== false) {
+      list.sort(function (a, b) { return String(a.tr || '').localeCompare(String(b.tr || ''), 'tr'); });
+    }
+    return list;
+  }
+
+  function ensureBootstrapWords() {
+    const local = cached();
+    if (local.length) return local;
+    if (load(KEY_BOOTSTRAP, '') === 'seeded') return local;
+    // Gömülü paket yalnızca ilk kurulumda yerel önbelleğe alınır.
+    const seed = (typeof window !== 'undefined' && Array.isArray(window.SEED_DICTIONARY)) ? window.SEED_DICTIONARY : [];
+    if (!seed.length) return local;
+    const list = seed.map(function (x) {
+      const c = clean(x || {});
+      return Object.assign({ id: docId(c), wordId: wordId(c), docId: docId(c), legacyId: wordId(c) }, c);
+    }).filter(function (w) { return wordId(w) !== '::'; });
+    save(KEY_CLOUD, list);
+    save(KEY_BOOTSTRAP, 'seeded');
+    // Seed paketi tam sözlükse (büyük paket) sadece bundle tarihinden sonraki deltayı çek.
+    // Küçük gömülü paket varsa: bir kez tam senkron gerekir; sonrası delta ile devam eder.
+    if (!Number(load(KEY_WORDS_SYNC, 0))) {
+      if (list.length >= 5000) save(KEY_WORDS_SYNC, BUNDLED_SEED_AT_MS);
+      else save(KEY_WORDS_SYNC, 0);
+    }
+    return list;
+  }
+
   function pull(force) {
     ensure();
     const revRef = store.collection('meta').doc('words');
     const cachedRev = Number(load(KEY_REV, 0)) || 0;
+    const local = ensureBootstrapWords();
+    let lastSync = Number(load(KEY_WORDS_SYNC, 0)) || 0;
     return revRef.get().then(function (d) {
       const rev = Number((d.data() && d.data().rev) || 0) || 0;
-      // meta/words silinmis ya da rev sifirlanmissa (wipe+restore) eski yerel rev
-      // daha buyuk kalip otomatik senkronu sonsuza dek atliyordu; rev>0 oldugunda kiyasla.
-      if (!force && cachedRev > 0 && rev > 0 && rev === cachedRev) return cached();
-      return store.collection('words').get().then(function (snap) {
-        const list = snap.docs.map(fromDoc);
-        save(KEY_CLOUD, list);
-        if (rev > 0) save(KEY_REV, rev);
-        return list;
+      const revSame = cachedRev > 0 && rev > 0 && rev === cachedRev;
+      const revReset = cachedRev > 0 && rev === 0; // wipe+restore: rev silinmiş
+      // Rev aynı ve bu cihazın delta zaman damgası varsa: 0 word okuması.
+      if (!force && revSame && lastSync > 0) return local;
+      if (revReset) lastSync = 0; // bir kerelik tam okuma ile toparla
+      if (revReset) save(KEY_WORDS_SYNC, 0);
+
+      // Delta: yalnızca son senkronizasyon sonrası değişen belgeler.
+      const runDelta = function () {
+        if (!lastSync) {
+          // Önbellek var ama timestamp yok (eski sürümden geçiş): tam okuma yerine
+          // güvenli başlangıç için bir kez tam çekim yapıp timestamp yaz.
+          return store.collection('words').get().then(function (snap) {
+            const docs = snap.docs.map(fromDoc);
+            const merged = mergeDelta([], docs); // sunucu gerçeği = tam liste
+            save(KEY_CLOUD, merged);
+            if (rev > 0) save(KEY_REV, rev);
+            let maxMs = 0;
+            docs.forEach(function (w) { if (w.updatedAtMs && w.updatedAtMs > maxMs) maxMs = w.updatedAtMs; });
+            // Cihaz saati sunucudan ileride olabilir; max updatedAt yoksa 1 saat pay bırak.
+            save(KEY_WORDS_SYNC, maxMs || (Date.now() - 3600000));
+            return merged;
+          });
+        }
+        const since = new Date(Math.max(0, lastSync - 5000));
+        return store.collection('words').where('updatedAt', '>', since).orderBy('updatedAt').get().then(function (snap) {
+          const docs = snap.docs.map(fromDoc);
+          const base = load(KEY_CLOUD, []);
+          const merged = docs.length ? mergeDelta(base, docs) : base;
+          if (docs.length) save(KEY_CLOUD, merged);
+          if (rev > 0) save(KEY_REV, rev);
+          let maxMs = lastSync;
+          docs.forEach(function (w) { if (w.updatedAtMs && w.updatedAtMs > maxMs) maxMs = w.updatedAtMs; });
+          save(KEY_WORDS_SYNC, maxMs || Date.now());
+          return merged;
+        });
+      };
+
+      return runDelta().catch(function (err) {
+        console.warn('AppCloud pull(words) delta fallback:', err);
+        // Delta sorgusu (index/alan eksikliği) başarısız olursa: rev değiştiğinde
+        // güvenli geri dönüş olarak tam çekim yap, sonra tekrar delta moduna dön.
+        return store.collection('words').get().then(function (snap) {
+          const docs = snap.docs.map(fromDoc);
+          const merged = mergeDelta([], docs);
+          save(KEY_CLOUD, merged);
+          if (rev > 0) save(KEY_REV, rev);
+          save(KEY_WORDS_SYNC, Date.now());
+          return merged;
+        });
       });
     }).catch(function (err) {
-      console.warn('AppCloud pull(words) fallback:', err);
-      // meta dokümanı yoksa / okunamıyorsa eski davranış: tam çekiş.
+      console.warn('AppCloud pull(words) rev fallback:', err);
+      // meta okunamadıysa ama yerel önbellek varsa onu kullan; boşsa tek seferlik tam çekim.
+      const base = load(KEY_CLOUD, []);
+      if (base.length) return base;
       return store.collection('words').get().then(function (snap) {
-        const list = snap.docs.map(fromDoc);
-        save(KEY_CLOUD, list);
-        return list;
-      });
+        const docs = snap.docs.map(fromDoc).filter(function (w) { return !w.deleted; });
+        const merged = mergeDelta([], docs);
+        save(KEY_CLOUD, merged);
+        save(KEY_WORDS_SYNC, Date.now());
+        return merged;
+      }).catch(function () { return base; });
     });
   }
 
@@ -287,26 +447,75 @@
       .catch(function () {});
   }
 
+  function mergeStoryDelta(local, docs) {
+    const byId = new Map();
+    (local || []).forEach(function (s) { if (s && s.id) byId.set(String(s.id), s); });
+    (docs || []).forEach(function (s) {
+      if (!s || !s.id) return;
+      const id = String(s.id);
+      if (s.deleted) { byId.delete(id); return; }
+      const cleanDoc = Object.assign({}, s);
+      delete cleanDoc.deleted;
+      delete cleanDoc.updatedAtMs;
+      byId.set(id, cleanDoc);
+    });
+    return Array.from(byId.values());
+  }
+
   function pullStories(force) {
     if (!ready || !online()) return Promise.resolve(cachedStories());
     const revRef = store.collection('meta').doc('stories');
     const cachedRev = Number(load(KEY_STORIES_REV, 0)) || 0;
+    const local = cachedStories();
+    const lastSync = Number(load(KEY_STORIES_SYNC, 0)) || 0;
     return revRef.get().then(function (d) {
       const rev = Number((d.data() && d.data().rev) || 0) || 0;
-      // meta/stories yoksa ya da rev sifirlandiysa eski yerel rev yuzunden atlamayi onle.
-      if (!force && cachedRev > 0 && rev > 0 && rev === cachedRev) return cachedStories();
-      return store.collection('stories').get().then(function (snap) {
-        const list = snap.docs.map(fromStoryDoc);
-        save(KEY_STORIES, list);
+      const revSame = cachedRev > 0 && rev > 0 && rev === cachedRev;
+      if (!force && revSame) return local;
+      if (!lastSync) {
+        return store.collection('stories').get().then(function (snap) {
+          const docs = snap.docs.map(fromStoryDoc);
+          const merged = mergeStoryDelta([], docs);
+          save(KEY_STORIES, merged);
+          if (rev > 0) save(KEY_STORIES_REV, rev);
+          let maxMs = 0;
+          docs.forEach(function (x) { if (x.updatedAtMs && x.updatedAtMs > maxMs) maxMs = x.updatedAtMs; });
+          save(KEY_STORIES_SYNC, maxMs || (Date.now() - 3600000));
+          return merged;
+        });
+      }
+      const since = new Date(Math.max(0, lastSync - 5000));
+      return store.collection('stories').where('updatedAt', '>', since).orderBy('updatedAt').get().then(function (snap) {
+        const docs = snap.docs.map(fromStoryDoc);
+        const merged = docs.length ? mergeStoryDelta(load(KEY_STORIES, []), docs) : load(KEY_STORIES, []);
+        if (docs.length) save(KEY_STORIES, merged);
         if (rev > 0) save(KEY_STORIES_REV, rev);
-        return list;
+        let maxMs = lastSync;
+        docs.forEach(function (s) { if (s.updatedAtMs && s.updatedAtMs > maxMs) maxMs = s.updatedAtMs; });
+        save(KEY_STORIES_SYNC, maxMs || Date.now());
+        return merged;
+      }).catch(function (err) {
+        console.warn('AppCloud pull(stories) delta fallback:', err);
+        return store.collection('stories').get().then(function (snap) {
+          const docs = snap.docs.map(fromStoryDoc);
+          const merged = mergeStoryDelta([], docs);
+          save(KEY_STORIES, merged);
+          if (rev > 0) save(KEY_STORIES_REV, rev);
+          let maxMs = 0;
+          docs.forEach(function (x) { if (x.updatedAtMs && x.updatedAtMs > maxMs) maxMs = x.updatedAtMs; });
+          save(KEY_STORIES_SYNC, maxMs || (Date.now() - 3600000));
+          return merged;
+        }).catch(function () { return cachedStories(); });
       });
     }).catch(function (err) {
-      console.warn('AppCloud pull(stories) fallback:', err);
+      console.warn('AppCloud pull(stories) rev fallback:', err);
+      if (local.length) return local;
       return store.collection('stories').get().then(function (snap) {
-        const list = snap.docs.map(fromStoryDoc);
-        save(KEY_STORIES, list);
-        return list;
+        const docs = snap.docs.map(fromStoryDoc).filter(function (s) { return !s.deleted; });
+        const merged = mergeStoryDelta([], docs);
+        save(KEY_STORIES, merged);
+        save(KEY_STORIES_SYNC, Date.now());
+        return merged;
       }).catch(function () { return cachedStories(); });
     });
   }
@@ -319,6 +528,7 @@
       return Promise.reject(new Error('Hikaye boş olamaz'));
     }
     return store.collection('stories').doc(s.id).set(Object.assign({}, s, {
+      deleted: firebase.firestore.FieldValue.delete(),
       updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
     }), { merge: true }).then(bumpStoriesRevision).then(function () { return s.id; });
   }
@@ -327,10 +537,12 @@
     ensure();
     if (!admin) return Promise.reject(new Error('Bu hesap yönetici değil'));
     const sid = storyId({ id: id });
-    return store.collection('stories').doc(sid).delete().then(bumpStoriesRevision);
+    // Tombstone: delta senkronla diğer cihazlara silme yayılır.
+    return store.collection('stories').doc(sid).set({
+      deleted: true,
+      updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+    }, { merge: true }).then(bumpStoriesRevision);
   }
-
-  // Yönetici yazışmalarından sonra sürüm numarasını artır; diğer cihazlar bunu görür.
   function bumpRevision() {
     if (!ready || !admin || !online()) return Promise.resolve();
     const ref = store.collection('meta').doc('words');
@@ -738,6 +950,26 @@
   }
 
   // Belge gerçekten istediğimiz fa/tr ile sunucuda mı? (düzenleme doğrulaması)
+  // Belge sunucuda gerçekten "silindi" olarak işaretlendi mi?
+  function confirmDeleted(id, timeoutMs) {
+    return function (stopped) {
+      const ref = store.collection('words').doc(id);
+      const deadline = Date.now() + timeoutMs;
+      const step = function () {
+        if (typeof stopped === 'function' && stopped()) return Promise.resolve(false);
+        return serverGet(ref, 4000).then(function (snap) {
+          if (!snap) return false;
+          if (!snap.exists) return true;
+          return !!(snap.data() && snap.data().deleted);
+        }).then(function (ok) {
+          if (ok) return true;
+          if (Date.now() >= deadline) return false;
+          return wait(800).then(step);
+        });
+      };
+      return step();
+    };
+  }
   function confirmWord(id, data, timeoutMs) {
     return function (stopped) {
       const ref = store.collection('words').doc(id);
@@ -859,23 +1091,32 @@
     if (!admin) return Promise.reject(new Error('Bu hesap yönetici değil'));
     const rows = (items || []).map(clean).filter(function (w) { return wordId(w) !== '::'; });
     if (!rows.length) return Promise.resolve({ count: 0, ids: [] });
-    // Küçük içe aktarmalarda kelime kelime yaz: sayaç 1/3, 2/3, 3/3
-    // şeklinde ilerler (kullanıcı her kelimenin yazıldığını görür).
-    const partSize = rows.length <= 10 ? 1 : (rows.length <= 100 ? 10 : (rows.length <= 400 ? 50 : IMPORT_BATCH_SIZE));
-    const parts = chunk(rows, partSize);
+    // 500'lük batch: Firestore yazma sınırıyla uyumlu, kota dostu.
+    // İlerleme kelime bazında bildirilir.
+    const parts = chunk(rows, BATCH_SIZE);
     let done = 0;
 
-    // Parçayı yaz. Yazma onayı gelmezse sunucudan doğrula; o da olmazsa
-    // bağlantıyı tazeleyip bir kez daha dene. Belge kimlikleri fa::tr olduğu
-    // için tekrar yazmak veri çoğaltmaz (idempotent).
     const writePart = function (part, attempt) {
-      return commitChecked(function (batch) {
-        part.forEach(function (w) {
-          batch.set(store.collection('words').doc(docId(w)), Object.assign({}, w, {
-            updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
-          }));
-        });
-      }, confirmWord(docId(part[0]), part[0], part.length === 1 ? 6000 : 10000), attempt);
+      const batch = store.batch();
+      part.forEach(function (w) {
+        batch.set(store.collection('words').doc(docId(w)), Object.assign({}, w, {
+          deleted: firebase.firestore.FieldValue.delete(),
+          updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+        }), { merge: true });
+      });
+      let acked = false;
+      const kick = setTimeout(function () { if (!acked) { try { reconnect(); } catch (e) {} } }, 1500);
+      return batch.commit().then(function () {
+        acked = true;
+        clearTimeout(kick);
+        return true;
+      }).catch(function (err) {
+        clearTimeout(kick);
+        const text = String((err && err.code) || '') + ' ' + String((err && err.message) || '');
+        if (!/unavailable|network|deadline|aborted|internal|unknown|timeout/i.test(text)) throw err;
+        if (attempt >= 2) throw err;
+        return reconnect().then(function () { return wait(400); }).then(function () { return writePart(part, attempt + 1); });
+      });
     };
 
     return parts.reduce(function (chain, part) {
@@ -887,25 +1128,26 @@
         });
       });
     }, Promise.resolve()).then(function () {
-      // Rev yazımı arkada sürsün: ekran başarıyı hemen görsün (hata olursa bumpRevision kendi yakalar).
-      bumpRevision();
-      return { count: rows.length, ids: rows.map(function (w) { return { id: docId(w), wordId: wordId(w) }; }) };
+      // Rev yazımı sonda 1 kez (her kelime için değil).
+      return bumpRevision().catch(function () {}).then(function () {
+        return { count: rows.length, ids: rows.map(function (w) { return { id: docId(w), wordId: wordId(w) }; }) };
+      });
     });
   }
-
   function updateApproved(id, data) {
     ensure();
     if (!admin) return Promise.reject(new Error('Bu hesap yönetici değil'));
     const w = clean(data);
     return commitChecked(function (batch) {
       batch.set(store.collection('words').doc(id), Object.assign({}, w, {
+        deleted: firebase.firestore.FieldValue.delete(),
         updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
-      }));
+      }), { merge: true });
     }, confirmWord(id, w, 6000), 1).then(bumpRevision);
   }
 
   // Düzenlemede fa/tr değişince belge kimliği de değişir.
-  // Eski belgeyi silip yenisini tek batch'te yazar; böylece çift kayıt oluşmaz.
+  // Eski belgeyi tombstone yapıp yenisini yazar; delta ile silme yayılır.
   function replaceApproved(oldId, data) {
     ensure();
     if (!admin) return Promise.reject(new Error('Bu hesap yönetici değil'));
@@ -914,21 +1156,27 @@
     const oldDoc = oldId ? docId(String(oldId)) : '';
     const newDoc = docId(w);
     return commitChecked(function (batch) {
-      if (oldDoc && oldDoc !== newDoc) batch.delete(store.collection('words').doc(oldDoc));
+      if (oldDoc && oldDoc !== newDoc) {
+        batch.set(store.collection('words').doc(oldDoc), { deleted: true, updatedAt: firebase.firestore.FieldValue.serverTimestamp() }, { merge: true });
+      }
       batch.set(store.collection('words').doc(newDoc), Object.assign({}, w, {
+        deleted: firebase.firestore.FieldValue.delete(),
         updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
-      }));
+      }), { merge: true });
     }, confirmWord(newDoc, w, 6000), 1).then(bumpRevision).then(function () {
       return { id: newDoc, oldId: oldDoc, moved: !!oldDoc && oldDoc !== newDoc };
     });
   }
-
   function deleteApproved(id) {
     ensure();
     if (!admin) return Promise.reject(new Error('Bu hesap yönetici değil'));
+    // Tombstone: fiziksel silme yok. Delta ile diğer cihazlara "silindi" yayılır.
     return commitChecked(function (batch) {
-      batch.delete(store.collection('words').doc(id));
-    }, confirmDoc('words', id, false, 6000), 1).then(bumpRevision);
+      batch.set(store.collection('words').doc(id), {
+        deleted: true,
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+      }, { merge: true });
+    }, confirmDeleted(id, 6000), 1).then(bumpRevision);
   }
 
   function deleteApprovedMany(ids) {
@@ -939,12 +1187,16 @@
     return chunk(list, BATCH_SIZE).reduce(function (chain, part) {
       return chain.then(function () {
         return commitChecked(function (batch) {
-          part.forEach(function (id) { batch.delete(store.collection('words').doc(id)); });
-        }, confirmDoc('words', part[0], false, 6000), 1);
+          part.forEach(function (id) {
+            batch.set(store.collection('words').doc(id), {
+              deleted: true,
+              updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+            }, { merge: true });
+          });
+        }, confirmDeleted(part[0], 6000), 1);
       });
     }, Promise.resolve()).then(bumpRevision).then(function () { return list.length; });
   }
-
   function readAllCloud() {
     return Promise.all([
       store.collection('words').get(),
@@ -974,7 +1226,17 @@
       return chunk(targets, BATCH_SIZE).reduce(function (chain, part) {
         return chain.then(function () {
           const batch = store.batch();
-          part.forEach(function (t) { batch.delete(store.collection(t.col).doc(t.id)); });
+          part.forEach(function (t) {
+            if (t.col === 'words') {
+              // Tombstone: silme diğer cihazlara delta ile yayılır.
+              batch.set(store.collection('words').doc(t.id), {
+                deleted: true,
+                updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+              }, { merge: true });
+            } else {
+              batch.delete(store.collection(t.col).doc(t.id));
+            }
+          });
           return batch.commit();
         });
       }, Promise.resolve()).then(bumpRevision).then(function () {
@@ -983,6 +1245,33 @@
     });
   }
 
+  // Eski kayıtlara updatedAt damgası (tek seferlik, admin). Delta senkron için gerekir.
+  function backfillUpdatedAt(onProgress) {
+    ensure();
+    if (!admin) return Promise.reject(new Error('Bu hesap yönetici değil'));
+    return Promise.all([
+      store.collection('words').get(),
+      store.collection('stories').get(),
+    ]).then(function (snaps) {
+      const todo = [];
+      snaps[0].docs.forEach(function (d) { const x = d.data() || {}; if (!x.updatedAt && !x.deleted) todo.push({ col: 'words', id: d.id }); });
+      snaps[1].docs.forEach(function (d) { const x = d.data() || {}; if (!x.updatedAt && !x.deleted) todo.push({ col: 'stories', id: d.id }); });
+      const parts = chunk(todo, BATCH_SIZE);
+      let done = 0;
+      return parts.reduce(function (chain, part) {
+        return chain.then(function () {
+          if (typeof onProgress === 'function') onProgress(done, todo.length);
+          const batch = store.batch();
+          part.forEach(function (t) {
+            batch.set(store.collection(t.col).doc(t.id), { updatedAt: firebase.firestore.FieldValue.serverTimestamp() }, { merge: true });
+          });
+          return batch.commit().then(function () { done += part.length; if (typeof onProgress === 'function') onProgress(done, todo.length); });
+        });
+      }, Promise.resolve()).then(function () { return { updated: done, total: todo.length }; });
+    }).then(function (r) {
+      return bumpRevision().catch(function () {}).then(function () { return r; });
+    });
+  }
   window.AppCloud = {
     init: init,
     isReady: isReady,
@@ -1019,6 +1308,8 @@
     deleteApprovedMany: deleteApprovedMany,
     exportAllCloud: exportAllCloud,
     clearAllCloud: clearAllCloud,
+    backfillUpdatedAt: backfillUpdatedAt,
+    tombstoned: function () { return load(KEY_TOMBSTONES, []); },
     pullStories: pullStories,
     cachedStories: cachedStories,
     saveStory: saveStory,

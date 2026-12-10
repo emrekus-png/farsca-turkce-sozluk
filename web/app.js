@@ -1,4 +1,4 @@
-(function () {
+﻿(function () {
   'use strict';
 
   /* ============================== Ayarlar / depolama ============================== */
@@ -196,6 +196,16 @@
     return String(entry.id || (entry.fa + '::' + entry.tr));
   }
 
+
+  // Buluttaki docId ile aynı (db.js ile uyumlu) yerel kimlik.
+  function docIdLocal(fa, tr) {
+    const raw = String(fa || '').trim() + '::' + String(tr || '').trim();
+    let id = String(raw || '').replace(/\//g, '／').replace(/[\u0000-\u001f\u007f]/g, '');
+    id = id.replace(/^\.+|\.+$/g, '').trim();
+    if (!id || id === '::' || id === '／／') id = 'kelime_' + Date.now();
+    if (id === '__proto__' || id === 'constructor' || id === 'prototype') id = '_' + id;
+    return id.slice(0, 1500);
+  }
   function normalizePron(fa, pron) {
     let p = String(pron || '');
     if (!p) return p;
@@ -1842,9 +1852,9 @@
   // CSV başlıklarını tek bir kanonik ada çevir. normTr() küçük harfe indirdiği
   // için exFa/exTr gibi camelCase alanlar aksi hâlde kayboluyordu.
   const IMPORT_HEADER_KEYS = {
-    fa: 'fa', farsca: 'fa', persian: 'fa', word_fa: 'fa', word: 'fa',
-    tr: 'tr', turkce: 'tr', turkish: 'tr', translation: 'tr', meaning: 'tr', word_tr: 'tr',
-    pron: 'pron', telaffuz: 'pron', pronunciation: 'pron',
+    fa: 'fa', farsca: 'fa', persian: 'fa', word_fa: 'fa', word: 'fa', farsca_kelime: 'fa',
+    tr: 'tr', turkce: 'tr', turkish: 'tr', translation: 'tr', meaning: 'tr', word_tr: 'tr', turkce_karsilik: 'tr', anlam: 'tr',
+    pron: 'pron', telaffuz: 'pron', okunus: 'pron', okunusu: 'pron', pronunciation: 'pron',
     pos: 'pos', tur: 'pos', 'part of speech': 'pos',
     cat: 'cat', kategori: 'cat', category: 'cat',
     exfa: 'exFa', ornek_fa: 'exFa', example_fa: 'exFa',
@@ -1855,11 +1865,23 @@
   function csvBlockToItems(lines) {
     const rows = parseCSV(lines.join('\n'));
     if (!rows.length) return [];
-    const head = rows[0].map((x) => IMPORT_HEADER_KEYS[normTr(x)] || normTr(x));
-    const hasHeader = head.includes('fa') && (head.includes('tr') || head.includes('meaning'));
-    if (hasHeader) lastImportHeaderRows += 1;
-    const keys = hasHeader ? head : ['fa', 'tr', 'pron', 'pos', 'cat', 'exFa', 'exTr'];
-    return (hasHeader ? rows.slice(1) : rows).map((cells) => {
+    const rawHead = rows[0].map(function (x) { return normTr(x); });
+    const head = rawHead.map(function (x) { return IMPORT_HEADER_KEYS[x] || x; });
+    const known = new Set(['fa','tr','pron','pos','cat','exFa','exTr','id']);
+    const knownCount = head.filter(function (k) { return known.has(k); }).length;
+    const hasFaTr = head.includes('fa') && (head.includes('tr') || head.includes('meaning'));
+    const looksLikeHeader = hasFaTr || knownCount >= 2 || rawHead.some(function (x) { return IMPORT_HEADER_KEYS[x]; });
+    if (looksLikeHeader && rows.length > 1) {
+      lastImportHeaderRows += 1;
+      const keys = head;
+      return rows.slice(1).map((cells) => {
+        const o = {};
+        keys.forEach((k, i) => { if (cells[i] != null) o[k] = cells[i]; });
+        return o;
+      });
+    }
+    const keys = ['fa', 'tr', 'pron', 'pos', 'cat', 'exFa', 'exTr'];
+    return rows.map((cells) => {
       const o = {};
       keys.forEach((k, i) => { if (cells[i] != null) o[k] = cells[i]; });
       return o;
@@ -2474,16 +2496,15 @@
   let autoSyncPaused = false; // toplu içe aktarma sırasında 15 sn'lik kontrol duraklar
   function syncCloud(force) {
     if (syncInFlight) {
-      // Çalışan senkron varken yeni istek üst üste binmesin. Manuel istek geldiyse
-      // bitince TEK bir zorunlu çekiş yapılır (eskiden iç içe ikinci çekiş yapılıyordu).
       if (force) syncNeedForce = true;
       return syncInFlight;
     }
     const run = (function () {
       if (!window.AppCloud || !AppCloud.isReady()) {
-        if (force) toast('Bulut ba\u011flant\u0131s\u0131 haz\u0131r de\u011fil (ayarlar\u0131 / interneti kontrol edin).');
+        if (force) toast('Bulut bağlantısı hazır değil (ayarları / interneti kontrol edin).');
         return Promise.resolve(false);
       }
+      // 1) Önce bekleyen yerel yazmaları gönder (cihazda olup buluta gitmemiş).
       const writes = outbox.slice().map(function (item) {
         try {
           const send = (item.kind === 'fix' && AppCloud.submitSuggestion)
@@ -2499,10 +2520,33 @@
           });
         } catch (e) { return Promise.resolve({ ok: false, err: e }); }
       });
+
       return Promise.all(writes).then(function (writeResults) {
         const failed = (writeResults || []).filter(function (r) { return r && r.ok === false; }).length;
-        if (force && failed) toast(failed + ' bekleyen kay\u0131t g\u00f6nderilemedi (sonra tekrar denenecek).');
-        try { return AppCloud.pull(!!force); } catch (e) { return Promise.reject(e); }
+        if (force && failed) toast(failed + ' bekleyen kayıt gönderilemedi (sonra tekrar denenecek).');
+
+        // 2) Admin ise local custom kelimelerden bulutta olmayanları önce buluta yaz
+        // (bulut eski verisi yerel eklemeleri silmesin).
+        const pushLocal = function () {
+          if (!(isAdmin && cloudAuthed && AppCloud.isAdmin && AppCloud.isAdmin())) return Promise.resolve();
+          const cloudIds = new Set((approvedCloud || []).map(function (x) { return x.wordId || normFaStrict(x.fa) + '::' + normTr(x.tr); }));
+          // Buluttan silinmiş (tombstone) kayıtları yerelden geri itme.
+          let dead = new Set();
+          try { dead = new Set((AppCloud.tombstoned ? AppCloud.tombstoned() : []) || []); } catch (e) {}
+          const missing = (custom || []).filter(function (x) {
+            const id = x.wordId || normFaStrict(x.fa) + '::' + normTr(x.tr);
+            if (!id || id === '::' || cloudIds.has(id)) return false;
+            if (dead.has(id) || dead.has(x.id)) return false;
+            return true;
+          }).map(function (x) { return { fa: x.fa, tr: x.tr, pron: x.pron, pos: x.pos, cat: x.cat, exFa: x.exFa, exTr: x.exTr }; });
+          if (!missing.length) return Promise.resolve();
+          try { return AppCloud.upsertApproved(missing); } catch (e) { return Promise.resolve(); }
+        };
+
+        return pushLocal().then(function () {
+          // 3) Sonra buluttan delta çek + yerel önbellekle birleştir.
+          try { return AppCloud.pull(!!force); } catch (e) { return Promise.reject(e); }
+        });
       }).then(function (list) {
         if (Array.isArray(list)) {
           approvedCloud = list;
@@ -2512,8 +2556,10 @@
           saveSubmitted();
         }
         try {
+          // Hikâyeler: rev+delta (yalnızca değişen). Gizli/çözülen listeler küçük meta
+          // belgeleridir; manuel senkron dışında yerel önbellekten kullanılır.
           return Promise.all([
-            (function () { try { return AppCloud.pullHiddenSeeds ? AppCloud.pullHiddenSeeds() : null; } catch (e) { return null; } })(),
+            (function () { try { return (force && AppCloud.pullHiddenSeeds) ? AppCloud.pullHiddenSeeds() : null; } catch (e) { return null; } })(),
             (function () { try { return AppCloud.pullResolvedSuggestions ? AppCloud.pullResolvedSuggestions() : null; } catch (e) { return null; } })(),
             (function () { try { return AppCloud.pullStories ? AppCloud.pullStories(!!force) : null; } catch (e) { return null; } })()
           ]);
@@ -2544,11 +2590,11 @@
         renderResults();
         renderFavorites();
         if (cloudAuthed) renderCloudAdmin();
-        if (force) toast('Senkron tamamland\u0131 (' + (approvedCloud || []).length + ' kelime).');
+        if (force) toast('Senkron tamamlandı (' + (approvedCloud || []).length + ' kelime).');
         return true;
       }).catch(function (e) {
         console.warn('syncCloud failed:', e);
-        if (force) toast(friendlyCloudError(e, 'Senkronizasyon ba\u015far\u0131s\u0131z'));
+        if (force) toast(friendlyCloudError(e, 'Senkronizasyon başarısız'));
         return false;
       });
     })();
@@ -2622,6 +2668,8 @@
         cloudAuthed = true;
         isAdmin = true;
         applyAdmin();
+        // Yönetici oturumu açıldı: cihazdaki yazılmamış kelimeleri önce buluta gönder.
+        syncCloud();
         $('#cloudPass').value = '';
         $('#cloudLoginMsg').textContent = '';
         closeSheet('adminSheet');
@@ -3385,7 +3433,7 @@
     let items;
     try { items = parseImport(text); } catch (e) { $('#importMsg').textContent = 'Dosya okunamadı: ' + e.message; return; }
     if (!items.length) { $('#importMsg').textContent = 'Geçerli kelime bulunamadı.'; return; }
-    // Aynı fa::tr tekrarlarını tekilleştir (batch içinde sonuncu kalır).
+    // Aynı fa::tr tekrarlarını tekilleştir (sonuncu kalır).
     const seen = new Set();
     const plain = [];
     items.forEach(function (x) {
@@ -3397,38 +3445,45 @@
     const skipped = lastImportSkipped ? ' · ' + lastImportSkipped + ' satır atlandı' : '';
     const deduped = items.length - plain.length;
     const dupMsg = deduped ? ' · ' + deduped + ' tekrar atlandı' : '';
-    // Canlı geri bildirim: her saniye geçen süre güncellenir, "donmuş" görünmez.
+
     const started = Date.now();
     let lastProgress = 'Buluta yazılıyor…';
     let lastChange = Date.now();
     const showProgress = function () {
       let text = lastProgress;
-      // Bir parçanın onayı gecikirse kullanıcı ne olduğunu görsün.
       if (Math.round((Date.now() - lastChange) / 1000) >= 5) text += ' · bağlantı doğrulanıyor';
       $('#importMsg').textContent = text + ' · ' + Math.round((Date.now() - started) / 1000) + ' sn';
     };
     showProgress();
     const tick = setInterval(showProgress, 1000);
-    // İçe aktarma sürerken 15 sn'lik otomatik senkron çalışmasın (yavaş bağlantıda yarış olmasın).
     autoSyncPaused = true;
     const finish = function () { clearInterval(tick); autoSyncPaused = false; };
     try {
-      // Bağlantı tazeleme arka plandan dönüşte (visibilitychange) ve yazma onayı
-      // gecikirse commitChecked içinde otomatik yapılır; burada ikinci kez
-      // disable/enable yapıp ilk yazmayı geciktirmiyoruz.
       Promise.resolve().then(function () {
-        return AppCloud.upsertApproved(plain, function (done, total, parts) {
+        return AppCloud.upsertApproved(plain, function (done, total) {
+          // Her başarılı batch sonrası yerel önbelleğe de merge et (silinmez/ezilmez).
+          const upto = Math.min(total, Math.max(done, 0));
+          const byId = new Map(approvedCloud.map(function (w) { return [w.docId || w.id, w]; }));
+          for (let i = 0; i < upto; i++) {
+            const x = plain[i];
+            const id = (x.fa + '::' + x.tr);
+            const doc = docIdLocal(x.fa, x.tr);
+            byId.set(doc, Object.assign({}, x, { id: doc, docId: doc, wordId: id }));
+          }
+          approvedCloud = Array.from(byId.values());
+          save(KEYS.cloud, approvedCloud);
+          refreshPool(); renderResults(); renderFavorites();
           lastProgress = 'Buluta yazılıyor… ' + done + '/' + total + ' kelime';
           lastChange = Date.now();
           showProgress();
         });
       }).then(function (res) {
-        // Yeni kelimeleri yerel listeye de ekle; tüm sözlüğü yeniden indirmeye gerek yok.
+        // Son durum: tüm listeyi yerel önbelleğe işle.
         const ids = (res && res.ids) || [];
         const byId = new Map(approvedCloud.map(function (w) { return [w.docId || w.id, w]; }));
         plain.forEach(function (x, i) {
           const meta = ids[i] || {};
-          const id = meta.id || (x.fa + '::' + x.tr);
+          const id = meta.id || docIdLocal(x.fa, x.tr);
           byId.set(id, Object.assign({}, x, { id: id, docId: id, wordId: meta.wordId || (x.fa + '::' + x.tr) }));
         });
         approvedCloud = Array.from(byId.values());
@@ -3441,7 +3496,6 @@
       }).catch(function (e) { finish(); $('#importMsg').textContent = e.message || 'Hata'; });
     } catch (e) { finish(); $('#importMsg').textContent = e.message || 'Hata'; }
   }
-
   /* ============================== Hikayeler (Bulut) ============================== */
 
   function storyLevelLabel(level) {
@@ -3771,6 +3825,7 @@
         try { localStorage.removeItem('fatr.hiddenSeeds.v1'); } catch (e) {}
         try { localStorage.removeItem('fatr.resolvedSuggestions.v1'); } catch (e) {}
         try { localStorage.removeItem('fatr.rev.v1'); } catch (e) {}
+        ['fatr.words.syncAt.v1','fatr.stories.syncAt.v1','fatr.bootstrap.v1','fatr.tombstones.v1','fatr.storiesRev.v1'].forEach(function (k) { try { localStorage.removeItem(k); } catch (e) {} });
         toast('Bulut temizlendi: ' + res.words + ' onaylı, ' + res.pending + ' bekleyen kayıt silindi');
         setTimeout(function () { location.reload(); }, 700);
       }).catch(function (err) {
@@ -3843,23 +3898,8 @@
       cloudDupMode = !cloudDupMode;
       cloudShowAll = false;
       if (cloudTab !== 'words') return;
-      if (!cloudDupMode) { renderCloudWords(); return; }
-      // Taramadan önce sunucudaki güncel listeyi al. Rev değişmediyse yerel
-      // önbellek anında döner; değiştiyse tam liste yeniden çekilir.
-      $('#cloudStatus').textContent = 'Kelime listesi tazeleniyor…';
-      let refresh;
-      try { refresh = AppCloud.pull(false); } catch (e) { refresh = Promise.reject(e); }
-      refresh.then(function (list) {
-        if (Array.isArray(list)) {
-          approvedCloud = list;
-          save(KEYS.cloud, list);
-          refreshPool();
-        }
-        renderCloudWords();
-      }).catch(function () {
-        renderCloudWords();
-        toast('Sunucuya ulaşılamadı; yerel listedeki tekrarlar tarandı.');
-      });
+      // 0 Firestore okuması: yalnızca yerel önbellekteki liste taranır.
+      renderCloudWords();
     });
 
     function exportCloudRows() {
@@ -3904,9 +3944,26 @@
     });
     $('#btnCloudSync').addEventListener('click', function () {
       toast('Senkronize ediliyor…');
-      syncCloud(true); // kullanıcı düğmesi her zaman tam çekiş yapar
+      syncCloud(true); // manuel: rev+delta senkron (tam koleksiyon okuması yok)
     });
-    $('#btnCloudImport').addEventListener('click', function () {
+    const backfillBtn = $('#btnCloudBackfill');
+    if (backfillBtn) backfillBtn.addEventListener('click', function () {
+      if (!(isAdmin && cloudAuthed && window.AppCloud && AppCloud.backfillUpdatedAt)) { toast('Yönetici girişi gerekli'); return; }
+      if (!confirm('Eski kayıtlara updatedAt damgası yazılacak (tek seferlik). Devam edilsin mi?')) return;
+      backfillBtn.disabled = true;
+      backfillBtn.textContent = 'Damgalanıyor…';
+      AppCloud.backfillUpdatedAt(function (done, total) {
+        backfillBtn.textContent = 'Damgalanıyor… ' + done + '/' + total;
+      }).then(function (r) {
+        backfillBtn.textContent = 'updatedAt damgala';
+        backfillBtn.disabled = false;
+        toast('Güncellendi: ' + (r && r.updated) + ' / ' + (r && r.total));
+      }).catch(function (e) {
+        backfillBtn.textContent = 'updatedAt damgala';
+        backfillBtn.disabled = false;
+        toast(friendlyCloudError(e, 'Damgalama başarısız'));
+      });
+    });    $('#btnCloudImport').addEventListener('click', function () {
       $('#importMsg').textContent = '';
       openSheet('importSheet');
     });
@@ -4022,6 +4079,8 @@
         cloudAuthed = true;
         isAdmin = true;
         applyAdmin();
+        // Yönetici oturumu açıldı: cihazdaki yazılmamış kelimeleri önce buluta gönder.
+        syncCloud();
       });
     });
   }
@@ -4042,18 +4101,12 @@
     syncCloud(false);
   });
   window.addEventListener('focus', function () { syncCloud(false); });
-  // Uygulama acik kalirken diger cihazdaki silme/ekleme degisikliklerini yakala (15 sn).
-  // Her turda once yalnizca rev kontrol edilir; degismediyse hicbir sey indirilmez.
+  // Uygulama açık kalırken değişiklikleri yakala (15 sn).
+  // Yalnızca meta rev okunur (1 küçük okuma); rev değişmediyse word/story okunmaz.
   setInterval(function () {
     if (autoSyncPaused) return;
     if (document.hidden) return;
     if (!window.AppCloud || !AppCloud.isReady()) return;
-    if (AppCloud.hasRemoteChanges) {
-      AppCloud.hasRemoteChanges().then(function (changed) { if (changed) syncCloud(false); });
-    } else {
-      syncCloud(false);
-    }
+    syncCloud(false);
   }, 15000);
 })();
-
-
