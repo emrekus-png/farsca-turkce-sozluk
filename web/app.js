@@ -3373,8 +3373,12 @@
     // Canlı geri bildirim: her saniye geçen süre güncellenir, "donmuş" görünmez.
     const started = Date.now();
     let lastProgress = 'Buluta yazılıyor…';
+    let lastChange = Date.now();
     const showProgress = function () {
-      $('#importMsg').textContent = lastProgress + ' · ' + Math.round((Date.now() - started) / 1000) + ' sn';
+      let text = lastProgress;
+      // Bir parçanın onayı gecikirse kullanıcı ne olduğunu görsün.
+      if (Math.round((Date.now() - lastChange) / 1000) >= 5) text += ' · bağlantı doğrulanıyor';
+      $('#importMsg').textContent = text + ' · ' + Math.round((Date.now() - started) / 1000) + ' sn';
     };
     showProgress();
     const tick = setInterval(showProgress, 1000);
@@ -3382,9 +3386,19 @@
     autoSyncPaused = true;
     const finish = function () { clearInterval(tick); autoSyncPaused = false; };
     try {
-      AppCloud.upsertApproved(plain, function (done, total, parts) {
-        lastProgress = 'Buluta yazılıyor… ' + done + '/' + total + ' kelime (' + parts + ' parça)';
-        showProgress();
+      // Toplu içe aktarma genellikle dosya seçiciden hemen sonra başlar; dosya
+      // seçici uygulamayı arka plana atıp Firestore'un yazma akışını öldürebilir.
+      // Bu yüzden yazmaya başlamadan önce bağlantıyı tazele (yerel uygulamada).
+      let start = Promise.resolve();
+      try {
+        if (AppCloud.isNative && AppCloud.isNative() && AppCloud.reconnect) start = AppCloud.reconnect();
+      } catch (e) { start = Promise.resolve(); }
+      start.then(function () {
+        return AppCloud.upsertApproved(plain, function (done, total, parts) {
+          lastProgress = 'Buluta yazılıyor… ' + done + '/' + total + ' kelime (' + parts + ' parça)';
+          lastChange = Date.now();
+          showProgress();
+        });
       }).then(function (res) {
         // Yeni kelimeleri yerel listeye de ekle; tüm sözlüğü yeniden indirmeye gerek yok.
         const ids = (res && res.ids) || [];
@@ -3975,7 +3989,17 @@
   // Otomatik senkron: baglanti gelince / uygulama one gelince guncel sozlugu cek.
   window.addEventListener('online', function () { syncCloud(false); });
   document.addEventListener('visibilitychange', function () {
-    if (!document.hidden) syncCloud(false);
+    if (document.hidden) return;
+    // Arka plandan donuste (dosya secici, uygulama degistirme) Firestore'un
+    // yazma akisi olmus olabilir. Yerel uygulamada ag katmanini tazeleyip
+    // sonra senkron yap; aksi halde sonraki yazmalar "onay bekliyor" kalir.
+    try {
+      if (window.AppCloud && AppCloud.isNative && AppCloud.isNative() && AppCloud.reconnect) {
+        AppCloud.reconnect().then(function () { syncCloud(false); }, function () { syncCloud(false); });
+        return;
+      }
+    } catch (e) {}
+    syncCloud(false);
   });
   window.addEventListener('focus', function () { syncCloud(false); });
   // Uygulama acik kalirken diger cihazdaki silme/ekleme degisikliklerini yakala (15 sn).

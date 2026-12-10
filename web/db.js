@@ -108,12 +108,30 @@
     if (!online()) throw new Error('İnternet bağlantısı yok');
   }
 
+  // Capacitor (Android) içinde miyiz? Tarayıcı önizlemesinde false.
+  function isNativeApp() {
+    try {
+      const cap = window.Capacitor;
+      if (!cap) return false;
+      if (typeof cap.isNativePlatform === 'function') return !!cap.isNativePlatform();
+      return !!(cap.PluginHeaders && cap.PluginHeaders.length);
+    } catch (e) { return false; }
+  }
+
   function init() {
     if (!CFG || !window.firebase || !firebase.apps) return Promise.resolve(false);
     try {
       const app = firebase.apps.length ? firebase.app() : firebase.initializeApp(CFG);
       auth = app.auth();
       store = app.firestore();
+      // Android WebView'de Firestore'un uzun ömürlü akışı, uygulama arka plana
+      // geçip dönünce (ör. dosya seçici) veya ağ değişince sessizce ölebiliyor.
+      // Bu durumda yazmalar sunucuya ulaşsa bile yazma onayı istemciye hiç
+      // dönmüyor ve "Buluta yazılıyor…" ekranı takılı kalıyor. Uzun yoklama
+      // her isteği ayrı HTTP çağrısıyla yaptığı için bu ortamda güvenilir.
+      try {
+        if (isNativeApp()) store.settings({ experimentalForceLongPolling: true });
+      } catch (e) { /* eski SDK sürümü desteklemiyorsa yok say */ }
       ready = true;
       auth.onAuthStateChanged(function (u) {
         user = u || null;
@@ -123,6 +141,34 @@
     } catch (e) {
       return Promise.resolve(false);
     }
+  }
+
+  // Takılmış Firestore bağlantısını tazele (ağ katmanını kapat-aç).
+  // Bekleyen yazmalar kuyrukta kalır ve ağ geri gelince yeniden gönderilir.
+  function reconnect() {
+    if (!ready) return Promise.resolve(false);
+    return new Promise(function (resolve) {
+      let settled = false;
+      const done = function (ok) {
+        if (settled) return;
+        settled = true;
+        resolve(!!ok);
+      };
+      const timer = setTimeout(function () { done(false); }, 6000);
+      let step;
+      try {
+        step = store.disableNetwork().catch(function () {}).then(function () {
+          return store.enableNetwork();
+        });
+      } catch (e) { step = Promise.resolve(); }
+      Promise.resolve(step).then(function () {
+        clearTimeout(timer);
+        done(true);
+      }, function () {
+        clearTimeout(timer);
+        done(false);
+      });
+    });
   }
 
   function isReady() { return ready; }
@@ -569,6 +615,32 @@
     }, Promise.resolve()).then(function () { return list.length; });
   }
 
+  function wait(ms) {
+    return new Promise(function (resolve) { setTimeout(resolve, ms); });
+  }
+
+  // Firestore yazma onayı (ack) kaybolabildiği için "gerçekten yazıldı mı?"
+  // sorusunu sunucudan okuyarak doğrula. Okumalar tek seferlik HTTP isteği
+  // olduğundan, yazma akışı ölmüş olsa bile çalışır.
+  // Batch atomik olduğu için parçadaki tek bir belgeyi doğrulamak yeterli.
+  function confirmPart(part, timeoutMs, stopped) {
+    const probe = store.collection('words').doc(docId(part[0]));
+    const deadline = Date.now() + timeoutMs;
+    const step = function () {
+      if (typeof stopped === 'function' && stopped()) return Promise.resolve(false);
+      return probe.get({ source: 'server' }).then(function (snap) {
+        return !!snap.exists;
+      }).catch(function () {
+        return false;
+      }).then(function (ok) {
+        if (ok) return true;
+        if (Date.now() >= deadline) return false;
+        return wait(1200).then(step);
+      });
+    };
+    return step();
+  }
+
   function upsertApproved(items, onProgress) {
     ensure();
     if (!admin) return Promise.reject(new Error('Bu hesap yönetici değil'));
@@ -578,34 +650,55 @@
     const partSize = rows.length <= 100 ? 25 : (rows.length <= 400 ? 100 : IMPORT_BATCH_SIZE);
     const parts = chunk(rows, partSize);
     let done = 0;
-    // Firestore yazma onayı bazen çok gecikebilir; sonsuza dek beklemek yerine zaman aşımına düş.
-    const withTimeout = function (promise, ms) {
-      return new Promise(function (resolve, reject) {
-        const timer = setTimeout(function () {
-          reject(new Error('Bağlantı yavaş: yazma onayı ' + Math.round(ms / 1000) + ' sn içinde gelmedi'));
-        }, ms);
-        promise.then(function (v) { clearTimeout(timer); resolve(v); }, function (e) { clearTimeout(timer); reject(e); });
-      });
-    };
-    // Yavaş/kararsız bağlantıda bir parça başarısız olursa bir kez daha dene.
-    // Belge kimlikleri fa::tr olduğu için tekrar yazma veri çoğaltmaz.
-    const writePart = function (part, tries) {
+
+    // Parçayı yaz. Yazma onayı gelmezse sunucudan doğrula; o da olmazsa
+    // bağlantıyı tazeleyip bir kez daha dene. Belge kimlikleri fa::tr olduğu
+    // için tekrar yazmak veri çoğaltmaz (idempotent).
+    const writePart = function (part, attempt) {
       const batch = store.batch();
       part.forEach(function (w) {
         batch.set(store.collection('words').doc(docId(w)), Object.assign({}, w, {
           updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
         }));
       });
-      return withTimeout(batch.commit(), 25000).catch(function (err) {
-        if (tries <= 1) throw err;
-        return new Promise(function (res) { setTimeout(res, 1200); }).then(function () { return writePart(part, tries - 1); });
+      let acked = false;
+      const commit = batch.commit().then(function () {
+        acked = true;
+        return 'ack';
+      }, function (err) {
+        return { error: err };
+      });
+      const confirmed = confirmPart(part, 10000, function () { return acked; }).then(function (ok) {
+        return ok ? 'confirmed' : 'unknown';
+      });
+      return Promise.race([commit, confirmed]).then(function (res) {
+        if (res === 'ack' || res === 'confirmed') return true;
+        if (res && res.error) {
+          // Kalıcı hata (izin vb.) ise hemen bildir; geçici ise doğrulamayı dene.
+          const text = String((res.error && res.error.code) || '') + ' ' + String((res.error && res.error.message) || '');
+          if (!/unavailable|network|deadline|aborted|internal|unknown|timeout/i.test(text)) throw res.error;
+          return confirmPart(part, 2500).then(function (ok) {
+            if (ok) return true;
+            throw res.error;
+          });
+        }
+        // Ne onay ne doğrulama geldi: yazı hâlâ yolda olabilir, son bir şans.
+        return confirmPart(part, 4000).then(function (ok) {
+          if (ok) return true;
+          if (attempt >= 2) {
+            throw new Error('Sunucuya yazma onayı gelmedi. İnternet bağlantısını kontrol edip tekrar deneyin.');
+          }
+          return reconnect().then(function () { return wait(600); }).then(function () {
+            return writePart(part, attempt + 1);
+          });
+        });
       });
     };
+
     return parts.reduce(function (chain, part) {
       return chain.then(function () {
-        // Parça başlamadan da haber ver: "0/1"de donmuş gibi görünmesin.
         if (typeof onProgress === 'function') onProgress(done, rows.length, parts.length);
-        return writePart(part, 2).then(function () {
+        return writePart(part, 1).then(function () {
           done += part.length;
           if (typeof onProgress === 'function') onProgress(done, rows.length, parts.length);
         });
@@ -705,6 +798,7 @@
   window.AppCloud = {
     init: init,
     isReady: isReady,
+    isNative: isNativeApp,
     currentUser: currentUser,
     isAdmin: isAdmin,
     restore: restore,
@@ -713,6 +807,7 @@
     signOut: signOut,
     pull: pull,
     hasRemoteChanges: hasRemoteChanges,
+    reconnect: reconnect,
     cached: cached,
     submit: submit,
     submitSuggestion: submitSuggestion,
