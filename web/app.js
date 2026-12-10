@@ -3386,16 +3386,12 @@
     autoSyncPaused = true;
     const finish = function () { clearInterval(tick); autoSyncPaused = false; };
     try {
-      // Toplu içe aktarma genellikle dosya seçiciden hemen sonra başlar; dosya
-      // seçici uygulamayı arka plana atıp Firestore'un yazma akışını öldürebilir.
-      // Bu yüzden yazmaya başlamadan önce bağlantıyı tazele (yerel uygulamada).
-      let start = Promise.resolve();
-      try {
-        if (AppCloud.isNative && AppCloud.isNative() && AppCloud.reconnect) start = AppCloud.reconnect();
-      } catch (e) { start = Promise.resolve(); }
-      start.then(function () {
+      // Bağlantı tazeleme arka plandan dönüşte (visibilitychange) ve yazma onayı
+      // gecikirse commitChecked içinde otomatik yapılır; burada ikinci kez
+      // disable/enable yapıp ilk yazmayı geciktirmiyoruz.
+      Promise.resolve().then(function () {
         return AppCloud.upsertApproved(plain, function (done, total, parts) {
-          lastProgress = 'Buluta yazılıyor… ' + done + '/' + total + ' kelime (' + parts + ' parça)';
+          lastProgress = 'Buluta yazılıyor… ' + done + '/' + total + ' kelime';
           lastChange = Date.now();
           showProgress();
         });

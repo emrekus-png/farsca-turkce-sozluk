@@ -129,8 +129,10 @@
       // Bu durumda yazmalar sunucuya ulaşsa bile yazma onayı istemciye hiç
       // dönmüyor ve "Buluta yazılıyor…" ekranı takılı kalıyor. Uzun yoklama
       // her isteği ayrı HTTP çağrısıyla yaptığı için bu ortamda güvenilir.
+      // Cihaz tespitine güvenmek yerine her yerde açıyoruz: bu sözlük için
+      // hız farkı önemsiz, kazanç ise bağlantı kopmalarına dayanıklılık.
       try {
-        if (isNativeApp()) store.settings({ experimentalForceLongPolling: true });
+        store.settings({ experimentalForceLongPolling: true, merge: true });
       } catch (e) { /* eski SDK sürümü desteklemiyorsa yok say */ }
       ready = true;
       auth.onAuthStateChanged(function (u) {
@@ -145,9 +147,13 @@
 
   // Takılmış Firestore bağlantısını tazele (ağ katmanını kapat-aç).
   // Bekleyen yazmalar kuyrukta kalır ve ağ geri gelince yeniden gönderilir.
+  // Aynı anda birden çok çağrı olursa (arka plandan dönüş + içe aktarma başlangıcı)
+  // tek bir kapat-aç işlemi paylaşılır; üst üste disable/enable yarışı olmaz.
+  let reconnectInFlight = null;
   function reconnect() {
     if (!ready) return Promise.resolve(false);
-    return new Promise(function (resolve) {
+    if (reconnectInFlight) return reconnectInFlight;
+    reconnectInFlight = new Promise(function (resolve) {
       let settled = false;
       const done = function (ok) {
         if (settled) return;
@@ -168,7 +174,11 @@
         clearTimeout(timer);
         done(false);
       });
+    }).then(function (ok) {
+      reconnectInFlight = null;
+      return ok;
     });
+    return reconnectInFlight;
   }
 
   function isReady() { return ready; }
@@ -327,9 +337,20 @@
     // Eski kod set'ten sonra ayrıca get() yapıyordu; her yazmaya fazladan bir gidiş-dönüş
     // ekliyordu. Yerel rev'i iyimser biçimde bir artırıp get()'i kaldırıyoruz.
     const cachedRev = Number(load(KEY_REV, 0)) || 0;
-    return ref.set({ rev: firebase.firestore.FieldValue.increment(1) }, { merge: true })
-      .then(function () { save(KEY_REV, cachedRev + 1); })
+    let acked = false;
+    const write = ref.set({ rev: firebase.firestore.FieldValue.increment(1) }, { merge: true })
+      .then(function () {
+        acked = true;
+        save(KEY_REV, cachedRev + 1);
+      })
       .catch(function (err) { console.warn('AppCloud bumpRevision:', err); }); // meta yazilamazsa senkronu kirma
+    // Onay kaybolursa rev yazısı kuyrukta kalabilir; kısa süre sonra bağlantıyı
+    // tazele ki diğer cihazlar değişikliği görsün. İşlemi bekletmiyoruz.
+    setTimeout(function () {
+      if (acked) return;
+      try { reconnect(); } catch (e) {}
+    }, 1500);
+    return write;
   }
 
   // Gömülü kelime override'larında eski anahtarı buluttan da gizle.
@@ -357,6 +378,21 @@
     return String((doc && doc.suggestionKey) || (doc && doc.targetId) || (doc && doc.id) || '');
   }
 
+  function resolvedKeySet() {
+    const list = load(KEY_RESOLVED, []);
+    return new Set(Array.isArray(list) ? list : []);
+  }
+
+  // Çözülen öneriyi yerelde de işaretle: sunucu listesi bir sonraki senkronda
+  // gelene kadar aynı öneri "bekliyor" gibi görünmesin.
+  function rememberResolved(keys) {
+    const list = (keys || []).filter(Boolean);
+    if (!list.length) return;
+    const set = resolvedKeySet();
+    list.forEach(function (k) { set.add(String(k)); });
+    save(KEY_RESOLVED, Array.from(set).slice(-8000));
+  }
+
   function markSuggestionResolved(key) {
     ensure();
     if (!admin) return Promise.reject(new Error('Bu hesap yönetici değil'));
@@ -364,7 +400,9 @@
     if (!k) return Promise.resolve();
     return store.collection('meta').doc('words').set({
       resolvedSuggestions: firebase.firestore.FieldValue.arrayUnion(k)
-    }, { merge: true }).catch(function () {});
+    }, { merge: true }).then(function () {
+      rememberResolved([k]);
+    }).catch(function () {});
   }
 
   function pullResolvedSuggestions() {
@@ -393,10 +431,14 @@
     ensure();
     const w = clean(word);
     if (!w.fa || !w.tr) return Promise.reject(new Error('Farsça ve Türkçe gerekli'));
-    return store.collection('pending').add(Object.assign({}, w, {
-      wordId: wordId(w),
-      createdAt: firebase.firestore.FieldValue.serverTimestamp(),
-    }));
+    // Belge kimliği sabit: aynı kelime tekrar gönderilirse kopya oluşmaz.
+    const id = docId(w);
+    return commitAck(function (batch) {
+      batch.set(store.collection('pending').doc(id), Object.assign({}, w, {
+        wordId: wordId(w),
+        createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+      }));
+    });
   }
 
   // Kullanıcı düzeltme önerisi: yeni kelime gibi görünmesin diye kind alanı taşır.
@@ -405,9 +447,10 @@
     const suggested = clean((item && item.suggested) || {});
     if (!suggested.fa || !suggested.tr) return Promise.reject(new Error('Farsça ve Türkçe gerekli'));
     const original = clean((item && item.original) || {});
-    return store.collection('pending').add({
+    const key = String((item && item.suggestionKey) || (item && item.targetId) || '');
+    const data = {
       kind: 'fix',
-      suggestionKey: String((item && item.suggestionKey) || ''),
+      suggestionKey: key,
       targetId: String((item && item.targetId) || docId(original)),
       targetSeed: !!(item && item.targetSeed),
       seedKey: String((item && item.seedKey) || ''),
@@ -415,15 +458,37 @@
       suggested: suggested,
       wordId: wordId(suggested),
       createdAt: firebase.firestore.FieldValue.serverTimestamp(),
-    });
+    };
+    // Aynı öneri tekrar gönderilirse (onay kaybı / uygulama yeniden açılması)
+    // aynı belgeye yazılır; böylece "sildim ama geri geldi" kopyaları oluşmaz.
+    if (key) {
+      const id = docId('fix::' + key);
+      return commitAck(function (batch) {
+        batch.set(store.collection('pending').doc(id), data);
+      });
+    }
+    return store.collection('pending').add(data);
   }
 
   function pullPending() {
     ensure();
     if (!admin) return Promise.reject(new Error('Bu hesap yönetici değil'));
-    return store.collection('pending').get().then(function (snap) {
-      return snap.docs.map(fromDoc);
-    });
+    // Çözülen (uygulanan/reddedilen) önerileri her zaman gizle. Sunucuda eski
+    // kopya kalmış olsa bile "sildim, geri geldi" görünmesin.
+    const fromSnap = function (snap) {
+      const done = resolvedKeySet();
+      return snap.docs.map(fromDoc).filter(function (w) {
+        if (w.kind !== 'fix') return true;
+        const key = suggestionKey(w);
+        return !key || !done.has(key);
+      });
+    };
+    // Önce sunucudan oku; yerel önbellek silinmiş kayıtları geri getirebiliyor.
+    return store.collection('pending').get({ source: 'server' })
+      .then(fromSnap)
+      .catch(function () {
+        return store.collection('pending').get().then(fromSnap);
+      });
   }
 
   function approve(doc) {
@@ -431,44 +496,55 @@
     if (!admin) return Promise.reject(new Error('Bu hesap yönetici değil'));
     const w = clean(doc);
     const target = docId((doc && doc.wordId && doc.wordId !== '::') ? doc.wordId : w);
-    return store.collection('words').doc(target).set(Object.assign({}, w, {
-      approvedAt: firebase.firestore.FieldValue.serverTimestamp(),
-    })).then(function () {
-      return store.collection('pending').doc(doc.id).delete();
-    }).then(bumpRevision);
+    return commitChecked(function (batch) {
+      batch.set(store.collection('words').doc(target), Object.assign({}, w, {
+        approvedAt: firebase.firestore.FieldValue.serverTimestamp(),
+      }));
+      batch.delete(store.collection('pending').doc(doc.id));
+    }, confirmDoc('pending', doc.id, false, 6000), 1).then(bumpRevision);
   }
 
   // Öneriyi uygula: hedef kaydı güncelle, öneri kaydını sil.
+  // Tüm işlem tek batch'te: ya hepsi yazılır ya hiçbiri.
   function applySuggestion(doc) {
     ensure();
     if (!admin) return Promise.reject(new Error('Bu hesap yönetici değil'));
     const suggested = clean((doc && doc.suggested) || {});
     const original = clean((doc && doc.original) || {});
     if (!suggested.fa || !suggested.tr) return Promise.reject(new Error('Öneride Farsça ve Türkçe gerekli'));
-    const pendingRef = store.collection('pending').doc(doc.id);
     const resolvedKey = suggestionKey(doc);
+    const metaRef = store.collection('meta').doc('words');
 
-    if (doc.targetSeed) {
-      const oldKey = String(doc.seedKey || (original.fa + '|' + original.tr));
-      const keyChanged = original.fa !== suggested.fa || original.tr !== suggested.tr;
-      return upsertApproved([suggested]).then(function () {
-        return keyChanged ? hideSeed(oldKey) : null;
-      }).then(function () {
-        return pendingRef.delete();
-      }).then(function () { return markSuggestionResolved(resolvedKey); }).then(bumpRevision);
-    }
-
-    const oldId = docId(String(doc.targetId || docId(original)));
-    const newId = docId(suggested);
-    const batch = store.batch();
-    if (oldId !== newId) batch.delete(store.collection('words').doc(oldId));
-    batch.set(store.collection('words').doc(newId), Object.assign({}, suggested, {
-      updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
-    }));
-    batch.delete(pendingRef);
-    return batch.commit()
-      .then(function () { return markSuggestionResolved(resolvedKey); })
-      .then(bumpRevision);
+    return commitChecked(function (batch) {
+      if (doc.targetSeed) {
+        const oldKey = String(doc.seedKey || (original.fa + '|' + original.tr));
+        const keyChanged = original.fa !== suggested.fa || original.tr !== suggested.tr;
+        batch.set(store.collection('words').doc(docId(suggested)), Object.assign({}, suggested, {
+          updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+        }));
+        if (keyChanged) {
+          batch.set(store.collection('meta').doc('hiddenSeeds'), {
+            keys: firebase.firestore.FieldValue.arrayUnion(oldKey),
+          }, { merge: true });
+        }
+      } else {
+        const oldId = docId(String(doc.targetId || docId(original)));
+        const newId = docId(suggested);
+        if (oldId !== newId) batch.delete(store.collection('words').doc(oldId));
+        batch.set(store.collection('words').doc(newId), Object.assign({}, suggested, {
+          updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+        }));
+      }
+      batch.delete(store.collection('pending').doc(doc.id));
+      if (resolvedKey) {
+        batch.set(metaRef, {
+          resolvedSuggestions: firebase.firestore.FieldValue.arrayUnion(resolvedKey),
+        }, { merge: true });
+      }
+    }, confirmDoc('pending', doc.id, false, 6000), 1).then(function () {
+      rememberResolved([resolvedKey]);
+      return bumpRevision();
+    });
   }
 
   function applySuggestionMany(items) {
@@ -501,41 +577,48 @@
     // Önceden her öneri tek tek yazılıyordu (çok yavaş). Şimdi toplu batch'ler.
     return chunk(wordOps, 400).reduce(function (chain, part) {
       return chain.then(function () {
-        const batch = store.batch();
-        part.forEach(function (op) {
-          if (op.del) batch.delete(store.collection('words').doc(op.del));
-          if (op.set) batch.set(store.collection('words').doc(op.set), Object.assign({}, op.data, {
-            updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
-          }));
-        });
-        return batch.commit();
+        const probe = part.find(function (op) { return op.set; }) || part[0];
+        return commitChecked(function (batch) {
+          part.forEach(function (op) {
+            if (op.del) batch.delete(store.collection('words').doc(op.del));
+            if (op.set) batch.set(store.collection('words').doc(op.set), Object.assign({}, op.data, {
+              updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+            }));
+          });
+        }, confirmDoc('words', probe.set || probe.del, !!probe.set, 8000), 1);
       });
     }, Promise.resolve()).then(function () {
       return chunk(pendingDeletes, 400).reduce(function (chain, part) {
         return chain.then(function () {
-          const batch = store.batch();
-          part.forEach(function (id) { batch.delete(store.collection('pending').doc(id)); });
-          return batch.commit();
+          return commitChecked(function (batch) {
+            part.forEach(function (id) { batch.delete(store.collection('pending').doc(id)); });
+          }, confirmDoc('pending', part[0], false, 6000), 1);
         });
       }, Promise.resolve());
     }).then(function () {
-      const tasks = [];
       const rk = Array.from(new Set(resolved.filter(Boolean)));
-      if (rk.length) tasks.push(store.collection('meta').doc('words').set({
-        resolvedSuggestions: firebase.firestore.FieldValue.arrayUnion.apply(null, rk)
-      }, { merge: true }));
       const hk = Array.from(new Set(hidden.filter(Boolean)));
-      if (hk.length) tasks.push(store.collection('meta').doc('hiddenSeeds').set({
-        keys: firebase.firestore.FieldValue.arrayUnion.apply(null, hk)
-      }, { merge: true }));
-      return Promise.all(tasks);
-    }).then(bumpRevision).then(function () { return list.length; });
+      if (!rk.length && !hk.length) return null;
+      return commitChecked(function (batch) {
+        if (rk.length) batch.set(store.collection('meta').doc('words'), {
+          resolvedSuggestions: firebase.firestore.FieldValue.arrayUnion.apply(null, rk)
+        }, { merge: true });
+        if (hk.length) batch.set(store.collection('meta').doc('hiddenSeeds'), {
+          keys: firebase.firestore.FieldValue.arrayUnion.apply(null, hk)
+        }, { merge: true });
+      }, rk.length ? confirmKeysResolved(rk, 8000) : confirmDoc('meta', 'hiddenSeeds', true, 6000), 1);
+    }).then(function () {
+      rememberResolved(resolved);
+      return bumpRevision();
+    }).then(function () { return list.length; });
   }
 
   function reject(id) {
     ensure();
     if (!admin) return Promise.reject(new Error('Bu hesap yönetici değil'));
-    return store.collection('pending').doc(id).delete();
+    return commitChecked(function (batch) {
+      batch.delete(store.collection('pending').doc(id));
+    }, confirmDoc('pending', id, false, 6000), 1);
   }
 
   // Öneriyi reddet: misafirin "bekliyor" işaretini kaldırmak için çözüldü kaydı yaz.
@@ -543,15 +626,18 @@
     ensure();
     if (!admin) return Promise.reject(new Error('Bu hesap yönetici değil'));
     const key = suggestionKey(doc);
-    const batch = store.batch();
-    if (key) {
-      // Çözüldü işareti + pending silme tek batch'te: tek gidiş-dönüş, atomik.
-      batch.set(store.collection('meta').doc('words'), {
-        resolvedSuggestions: firebase.firestore.FieldValue.arrayUnion(key)
-      }, { merge: true });
-    }
-    batch.delete(store.collection('pending').doc(doc.id));
-    return batch.commit();
+    // Çözüldü işareti + pending silme tek batch'te: atomik. Onay kaybolursa
+    // pending belgesinin sunucuda gerçekten silindiği okunarak doğrulanır.
+    return commitChecked(function (batch) {
+      if (key) {
+        batch.set(store.collection('meta').doc('words'), {
+          resolvedSuggestions: firebase.firestore.FieldValue.arrayUnion(key)
+        }, { merge: true });
+      }
+      batch.delete(store.collection('pending').doc(doc.id));
+    }, confirmDoc('pending', doc.id, false, 6000), 1).then(function () {
+      rememberResolved([key]);
+    });
   }
 
   function rejectSuggestions(items) {
@@ -565,17 +651,22 @@
     // Şimdi tüm anahtarlar tek arrayUnion ile yazılıyor.
     return chunk(keys, 400).reduce(function (chain, part) {
       return chain.then(function () {
-        return metaRef.set({ resolvedSuggestions: firebase.firestore.FieldValue.arrayUnion.apply(null, part) }, { merge: true });
+        return commitChecked(function (batch) {
+          batch.set(metaRef, { resolvedSuggestions: firebase.firestore.FieldValue.arrayUnion.apply(null, part) }, { merge: true });
+        }, confirmKeysResolved(part, 8000), 1);
       });
     }, Promise.resolve()).then(function () {
       return chunk(list, BATCH_SIZE).reduce(function (chain, part) {
         return chain.then(function () {
-          const batch = store.batch();
-          part.forEach(function (doc) { batch.delete(store.collection('pending').doc(doc.id)); });
-          return batch.commit();
+          return commitChecked(function (batch) {
+            part.forEach(function (doc) { batch.delete(store.collection('pending').doc(doc.id)); });
+          }, confirmDoc('pending', part[0].id, false, 6000), 1);
         });
       }, Promise.resolve());
-    }).then(function () { return list.length; });
+    }).then(function () {
+      rememberResolved(keys);
+      return list.length;
+    });
   }
 
   function approveMany(items) {
@@ -587,16 +678,16 @@
     if (!rows.length) return Promise.resolve(0);
     return chunk(rows, BATCH_SIZE).reduce(function (chain, part) {
       return chain.then(function () {
-        const batch = store.batch();
-        part.forEach(function (doc) {
-          const w = clean(doc);
-          const target = docId((doc.wordId && doc.wordId !== '::') ? doc.wordId : w);
-          batch.set(store.collection('words').doc(target), Object.assign({}, w, {
-            approvedAt: firebase.firestore.FieldValue.serverTimestamp(),
-          }));
-          batch.delete(store.collection('pending').doc(doc.id));
-        });
-        return batch.commit();
+        return commitChecked(function (batch) {
+          part.forEach(function (doc) {
+            const w = clean(doc);
+            const target = docId((doc.wordId && doc.wordId !== '::') ? doc.wordId : w);
+            batch.set(store.collection('words').doc(target), Object.assign({}, w, {
+              approvedAt: firebase.firestore.FieldValue.serverTimestamp(),
+            }));
+            batch.delete(store.collection('pending').doc(doc.id));
+          });
+        }, confirmDoc('pending', part[0].id, false, 6000), 1);
       });
     }, Promise.resolve()).then(bumpRevision).then(function () { return rows.length; });
   }
@@ -608,9 +699,9 @@
     if (!list.length) return Promise.resolve(0);
     return chunk(list, BATCH_SIZE).reduce(function (chain, part) {
       return chain.then(function () {
-        const batch = store.batch();
-        part.forEach(function (id) { batch.delete(store.collection('pending').doc(id)); });
-        return batch.commit();
+        return commitChecked(function (batch) {
+          part.forEach(function (id) { batch.delete(store.collection('pending').doc(id)); });
+        }, confirmDoc('pending', part[0], false, 6000), 1);
       });
     }, Promise.resolve()).then(function () { return list.length; });
   }
@@ -619,26 +710,148 @@
     return new Promise(function (resolve) { setTimeout(resolve, ms); });
   }
 
-  // Firestore yazma onayı (ack) kaybolabildiği için "gerçekten yazıldı mı?"
-  // sorusunu sunucudan okuyarak doğrula. Okumalar tek seferlik HTTP isteği
-  // olduğundan, yazma akışı ölmüş olsa bile çalışır.
-  // Batch atomik olduğu için parçadaki tek bir belgeyi doğrulamak yeterli.
-  function confirmPart(part, timeoutMs, stopped) {
-    const probe = store.collection('words').doc(docId(part[0]));
-    const deadline = Date.now() + timeoutMs;
-    const step = function () {
-      if (typeof stopped === 'function' && stopped()) return Promise.resolve(false);
-      return probe.get({ source: 'server' }).then(function (snap) {
-        return !!snap.exists;
-      }).catch(function () {
-        return false;
-      }).then(function (ok) {
-        if (ok) return true;
-        if (Date.now() >= deadline) return false;
-        return wait(1200).then(step);
-      });
+  // Sunucudan okuma bazen (bağlantı yarı kopukken) ne sonuç ne hata döndürür.
+  // Bu yüzden her okumaya üst sınır koyuyoruz; yoksa doğrulama döngüsü kilitlenir.
+  function serverGet(ref, timeoutMs) {
+    const read = ref.get({ source: 'server' }).catch(function () { return null; });
+    return Promise.race([read, wait(timeoutMs).then(function () { return null; })]);
+  }
+
+  // Sunucudaki gerçeği oku: belge var mı / yok mu? Okuma tek seferlik HTTP
+  // isteği olduğu için yazma onayı kaybolsa bile çalışır.
+  function confirmDoc(colName, id, shouldExist, timeoutMs) {
+    return function (stopped) {
+      const ref = store.collection(colName).doc(id);
+      const deadline = Date.now() + timeoutMs;
+      const step = function () {
+        if (typeof stopped === 'function' && stopped()) return Promise.resolve(false);
+        return serverGet(ref, 4000).then(function (snap) {
+          return !!snap && (!!snap.exists === !!shouldExist);
+        }).then(function (ok) {
+          if (ok) return true;
+          if (Date.now() >= deadline) return false;
+          return wait(800).then(step);
+        });
+      };
+      return step();
     };
-    return step();
+  }
+
+  // Belge gerçekten istediğimiz fa/tr ile sunucuda mı? (düzenleme doğrulaması)
+  function confirmWord(id, data, timeoutMs) {
+    return function (stopped) {
+      const ref = store.collection('words').doc(id);
+      const deadline = Date.now() + timeoutMs;
+      const wantFa = String((data && data.fa) || '');
+      const wantTr = String((data && data.tr) || '');
+      const step = function () {
+        if (typeof stopped === 'function' && stopped()) return Promise.resolve(false);
+        return serverGet(ref, 4000).then(function (snap) {
+          if (!snap || !snap.exists) return false;
+          const d = snap.data() || {};
+          return String(d.fa || '') === wantFa && String(d.tr || '') === wantTr;
+        }).then(function (ok) {
+          if (ok) return true;
+          if (Date.now() >= deadline) return false;
+          return wait(800).then(step);
+        });
+      };
+      return step();
+    };
+  }
+
+  // meta/words.resolvedSuggestions içinde verilen anahtarların hepsi var mı?
+  function confirmKeysResolved(keys, timeoutMs) {
+    return function (stopped) {
+      const deadline = Date.now() + timeoutMs;
+      const wanted = keys.slice();
+      const step = function () {
+        if (typeof stopped === 'function' && stopped()) return Promise.resolve(false);
+        return serverGet(store.collection('meta').doc('words'), 4000).then(function (d) {
+          const list = (d && d.data() && d.data().resolvedSuggestions) || [];
+          const have = new Set(list);
+          return wanted.every(function (k) { return have.has(k); });
+        }).then(function (ok) {
+          if (ok) return true;
+          if (Date.now() >= deadline) return false;
+          return wait(800).then(step);
+        });
+      };
+      return step();
+    };
+  }
+
+  // Batch yazımını "onay kaybına" dayanıklı yap:
+  // - onay (ack) gelirse biter,
+  // - gelmezse yazıldığı sunucudan okunarak doğrulanır,
+  // - o da olmazsa bağlantı tazelenip bir kez daha denenir.
+  // Belge kimlikleri fa::tr olduğu için tekrar yazma veri çoğaltmaz.
+  function commitChecked(makeBatch, confirm, attempt) {
+    const batch = store.batch();
+    makeBatch(batch);
+    let acked = false;
+    let done = false;
+    // Onay 1.5 sn içinde gelmezse bağlantıyı tazele: kuyrukta bekleyen yazma
+    // hemen gönderilir. Böylece 10 sn'lik zaman aşımını beklemeden toparlanır.
+    const kick = setTimeout(function () {
+      if (done || acked) return;
+      try { reconnect(); } catch (e) {}
+    }, 1500);
+    const commit = batch.commit().then(function () {
+      acked = true;
+      return 'ack';
+    }, function (err) {
+      return { error: err };
+    });
+    const confirmed = confirm(function () { return acked; }).then(function (ok) {
+      return ok ? 'confirmed' : 'unknown';
+    });
+    return Promise.race([commit, confirmed]).then(function (res) {
+      done = true;
+      clearTimeout(kick);
+      if (res === 'ack' || res === 'confirmed') return true;
+      if (res && res.error) {
+        // Kalıcı hata (izin vb.) ise hemen bildir; geçici ise doğrulamayı dene.
+        const text = String((res.error && res.error.code) || '') + ' ' + String((res.error && res.error.message) || '');
+        if (!/unavailable|network|deadline|aborted|internal|unknown|timeout/i.test(text)) throw res.error;
+        return confirm(function () { return acked; }).then(function (ok) {
+          if (ok) return true;
+          throw res.error;
+        });
+      }
+      if (attempt >= 2) throw new Error('Sunucuya yazma onayı gelmedi. İnternet bağlantısını kontrol edip tekrar deneyin.');
+      return reconnect().then(function () { return wait(400); }).then(function () {
+        return commitChecked(makeBatch, confirm, attempt + 1);
+      });
+    });
+  }
+
+  // Misafir yazmaları için: onay gelmezse kısa bir süre sonra bağlantıyı
+  // tazeleyip yazmayı kuyruktan gönderir; belge kimliği sabit olduğu için
+  // tekrar gönderim kopya oluşturmaz. Kullanıcıyı dakikalarca bekletmeyiz.
+  function commitAck(makeBatch) {
+    const batch = store.batch();
+    makeBatch(batch);
+    let acked = false;
+    const commit = batch.commit().then(function () {
+      acked = true;
+      return 'ack';
+    }, function (err) {
+      return { error: err };
+    });
+    const kick = setTimeout(function () {
+      if (acked) return;
+      try { reconnect(); } catch (e) {}
+    }, 1500);
+    return Promise.race([commit, wait(3000).then(function () { return 'grace'; })]).then(function (res) {
+      clearTimeout(kick);
+      if (res === 'ack' || res === 'grace') return true;
+      // Kalıcı hata (izin vb.) ise bildir; geçici ise kuyrukta kalsın,
+      // bir sonraki senkron aynı belgeye yeniden yazmayı dener.
+      const text = String((res.error && res.error.code) || '') + ' ' + String((res.error && res.error.message) || '');
+      if (!/unavailable|network|deadline|aborted|internal|unknown|timeout/i.test(text)) throw res.error;
+      throw new Error('Sunucuya yazma onayı gelmedi. İnternet bağlantısını kontrol edip tekrar deneyin.');
+    });
   }
 
   function upsertApproved(items, onProgress) {
@@ -646,8 +859,9 @@
     if (!admin) return Promise.reject(new Error('Bu hesap yönetici değil'));
     const rows = (items || []).map(clean).filter(function (w) { return wordId(w) !== '::'; });
     if (!rows.length) return Promise.resolve({ count: 0, ids: [] });
-    // Küçük içe aktarmalarda daha küçük parçalar: sayaç adım adım ilerler (0/3 → 1/3 …).
-    const partSize = rows.length <= 100 ? 25 : (rows.length <= 400 ? 100 : IMPORT_BATCH_SIZE);
+    // Küçük içe aktarmalarda kelime kelime yaz: sayaç 1/3, 2/3, 3/3
+    // şeklinde ilerler (kullanıcı her kelimenin yazıldığını görür).
+    const partSize = rows.length <= 10 ? 1 : (rows.length <= 100 ? 10 : (rows.length <= 400 ? 50 : IMPORT_BATCH_SIZE));
     const parts = chunk(rows, partSize);
     let done = 0;
 
@@ -655,44 +869,13 @@
     // bağlantıyı tazeleyip bir kez daha dene. Belge kimlikleri fa::tr olduğu
     // için tekrar yazmak veri çoğaltmaz (idempotent).
     const writePart = function (part, attempt) {
-      const batch = store.batch();
-      part.forEach(function (w) {
-        batch.set(store.collection('words').doc(docId(w)), Object.assign({}, w, {
-          updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
-        }));
-      });
-      let acked = false;
-      const commit = batch.commit().then(function () {
-        acked = true;
-        return 'ack';
-      }, function (err) {
-        return { error: err };
-      });
-      const confirmed = confirmPart(part, 10000, function () { return acked; }).then(function (ok) {
-        return ok ? 'confirmed' : 'unknown';
-      });
-      return Promise.race([commit, confirmed]).then(function (res) {
-        if (res === 'ack' || res === 'confirmed') return true;
-        if (res && res.error) {
-          // Kalıcı hata (izin vb.) ise hemen bildir; geçici ise doğrulamayı dene.
-          const text = String((res.error && res.error.code) || '') + ' ' + String((res.error && res.error.message) || '');
-          if (!/unavailable|network|deadline|aborted|internal|unknown|timeout/i.test(text)) throw res.error;
-          return confirmPart(part, 2500).then(function (ok) {
-            if (ok) return true;
-            throw res.error;
-          });
-        }
-        // Ne onay ne doğrulama geldi: yazı hâlâ yolda olabilir, son bir şans.
-        return confirmPart(part, 4000).then(function (ok) {
-          if (ok) return true;
-          if (attempt >= 2) {
-            throw new Error('Sunucuya yazma onayı gelmedi. İnternet bağlantısını kontrol edip tekrar deneyin.');
-          }
-          return reconnect().then(function () { return wait(600); }).then(function () {
-            return writePart(part, attempt + 1);
-          });
+      return commitChecked(function (batch) {
+        part.forEach(function (w) {
+          batch.set(store.collection('words').doc(docId(w)), Object.assign({}, w, {
+            updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+          }));
         });
-      });
+      }, confirmWord(docId(part[0]), part[0], part.length === 1 ? 6000 : 10000), attempt);
     };
 
     return parts.reduce(function (chain, part) {
@@ -713,9 +896,12 @@
   function updateApproved(id, data) {
     ensure();
     if (!admin) return Promise.reject(new Error('Bu hesap yönetici değil'));
-    return store.collection('words').doc(id).set(Object.assign({}, clean(data), {
-      updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
-    })).then(bumpRevision);
+    const w = clean(data);
+    return commitChecked(function (batch) {
+      batch.set(store.collection('words').doc(id), Object.assign({}, w, {
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+      }));
+    }, confirmWord(id, w, 6000), 1).then(bumpRevision);
   }
 
   // Düzenlemede fa/tr değişince belge kimliği de değişir.
@@ -727,12 +913,12 @@
     if (!w.fa || !w.tr) return Promise.reject(new Error('Farsça ve Türkçe gerekli'));
     const oldDoc = oldId ? docId(String(oldId)) : '';
     const newDoc = docId(w);
-    const batch = store.batch();
-    if (oldDoc && oldDoc !== newDoc) batch.delete(store.collection('words').doc(oldDoc));
-    batch.set(store.collection('words').doc(newDoc), Object.assign({}, w, {
-      updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
-    }));
-    return batch.commit().then(bumpRevision).then(function () {
+    return commitChecked(function (batch) {
+      if (oldDoc && oldDoc !== newDoc) batch.delete(store.collection('words').doc(oldDoc));
+      batch.set(store.collection('words').doc(newDoc), Object.assign({}, w, {
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+      }));
+    }, confirmWord(newDoc, w, 6000), 1).then(bumpRevision).then(function () {
       return { id: newDoc, oldId: oldDoc, moved: !!oldDoc && oldDoc !== newDoc };
     });
   }
@@ -740,7 +926,9 @@
   function deleteApproved(id) {
     ensure();
     if (!admin) return Promise.reject(new Error('Bu hesap yönetici değil'));
-    return store.collection('words').doc(id).delete().then(bumpRevision);
+    return commitChecked(function (batch) {
+      batch.delete(store.collection('words').doc(id));
+    }, confirmDoc('words', id, false, 6000), 1).then(bumpRevision);
   }
 
   function deleteApprovedMany(ids) {
@@ -750,9 +938,9 @@
     if (!list.length) return Promise.resolve(0);
     return chunk(list, BATCH_SIZE).reduce(function (chain, part) {
       return chain.then(function () {
-        const batch = store.batch();
-        part.forEach(function (id) { batch.delete(store.collection('words').doc(id)); });
-        return batch.commit();
+        return commitChecked(function (batch) {
+          part.forEach(function (id) { batch.delete(store.collection('words').doc(id)); });
+        }, confirmDoc('words', part[0], false, 6000), 1);
       });
     }, Promise.resolve()).then(bumpRevision).then(function () { return list.length; });
   }
