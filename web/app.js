@@ -1,4 +1,4 @@
-﻿(function () {
+(function () {
   'use strict';
 
   /* ============================== Ayarlar / depolama ============================== */
@@ -1454,17 +1454,9 @@
         btn.setAttribute('dir', 'rtl');
         btn.dataset.wordId = hit.entry.id;
         btn.addEventListener('click', function (ev) {
+          ev.preventDefault();
           ev.stopPropagation();
-          // Satır altı (interlinear) modda cümle çevirisi zaten görünür; kelime kartını aç.
-          const interlinear = sentenceEl && sentenceEl.classList.contains('interlinear');
-          if (!interlinear && sentenceEl && sentenceEl.classList.contains('translated')) {
-            toggleStorySentence(sentenceEl);
-            return;
-          }
-          if (!interlinear && !isVerb(hit.entry)) {
-            if (sentenceEl && sentenceEl.getAttribute('data-tr')) toggleStorySentence(sentenceEl);
-            return;
-          }
+          // Kelimeye dokununca cümle değişmez, hikaye kapanmaz; sözlük kartı açılır.
           if (storyPopover && storyPopoverEntryId === hit.entry.id && btn.classList.contains('active')) {
             closeStoryPopover();
             return;
@@ -1473,11 +1465,12 @@
         });
         frag.appendChild(btn);
       } else {
-        // Sözlükte bulunmayan kelime de tıklanabilir olsun (öneri/ekleme akışı)
+        // Sözlükte bulunmayan kelime de tıklanabilir (öneri/ekleme akışı).
         const miss = el('button', 'story-token missing', raw);
         miss.type = 'button';
         miss.setAttribute('dir', 'rtl');
         miss.addEventListener('click', function (ev) {
+          ev.preventDefault();
           ev.stopPropagation();
           const missId = 'miss::' + normFa(raw);
           if (storyPopover && storyPopoverEntryId === missId && miss.classList.contains('active')) {
@@ -1493,7 +1486,6 @@
     if (last < src.length) frag.appendChild(document.createTextNode(src.slice(last)));
     return frag;
   }
-
   function splitStorySentences(text) {
     const raw = String(text || '').trim();
     if (!raw) return [];
@@ -1527,20 +1519,12 @@
       const hasTr = !!sentenceEl.getAttribute('data-tr');
       const trLine = $('.story-sentence-tr-inline', sentenceEl);
       const faLine = $('.story-sentence-fa-inline', sentenceEl);
+      // Türkçe çeviri yalnızca üstteki anahtarla yönetilir. Farsça hep sabit.
       sentenceEl.classList.toggle('interlinear', !!storyShowTr);
-      if (storyShowTr) {
-        // Satır altı mod: Farsça + Türkçe birlikte görünür (yoksa Farsça tek başına kalır)
-        sentenceEl.classList.remove('translated');
-        sentenceEl.setAttribute('aria-expanded', hasTr ? 'true' : 'false');
-        if (faLine) faLine.hidden = false;
-        if (trLine) trLine.hidden = !hasTr;
-      } else {
-        // Kapalı: önceki "dokununca dön" davranışına dön (varsayılan Farsça)
-        if (faLine) faLine.hidden = false;
-        if (trLine) trLine.hidden = true;
-        sentenceEl.classList.remove('translated');
-        sentenceEl.setAttribute('aria-expanded', 'false');
-      }
+      sentenceEl.classList.remove('translated');
+      if (faLine) faLine.hidden = false;
+      if (trLine) trLine.hidden = !(storyShowTr && hasTr);
+      sentenceEl.setAttribute('aria-expanded', (storyShowTr && hasTr) ? 'true' : 'false');
     });
   }
 
@@ -1558,43 +1542,11 @@
     if (state) state.textContent = storyShowTr ? 'Açık' : 'Kapalı';
   }
 
-  function setStorySentenceTranslated(sentenceEl, translated) {
-    if (!sentenceEl) return;
-    const faLine = $('.story-sentence-fa-inline', sentenceEl);
-    const trLine = $('.story-sentence-tr-inline', sentenceEl);
-    if (!faLine || !trLine) return;
-    sentenceEl.classList.toggle('translated', !!translated);
-    sentenceEl.setAttribute('aria-expanded', translated ? 'true' : 'false');
-    faLine.hidden = !!translated;
-    trLine.hidden = !translated;
-  }
-
-  function restoreStorySentences(root) {
-    const scope = root || document;
-    let restored = false;
-    $$('.story-sentence-inline.translated', scope).forEach(function (node) {
-      restored = true;
-      setStorySentenceTranslated(node, false);
-    });
-    return restored;
-  }
-
-  function clearStorySentenceSelection() {
-    return restoreStorySentences(document);
-  }
-
-  function toggleStorySentence(sentenceEl) {
-    // Satır altı mod açıkken çeviri zaten görünür; tıklama cümleyi "çevirme" moduna sokmasın.
-    if (storyShowTr) return;
-    if (!sentenceEl || !sentenceEl.getAttribute('data-tr')) return;
-    const willTranslate = !sentenceEl.classList.contains('translated');
-    closeStoryPopover();
-    restoreStorySentences(document);
-    if (!willTranslate) return;
-    setStorySentenceTranslated(sentenceEl, true);
-    if (sentenceEl.scrollIntoView) sentenceEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-  }
-
+  // Cümle toggle davranışı kaldırıldı: Türkçe yalnızca anahtarla gösterilir.
+  function setStorySentenceTranslated() { return; }
+  function restoreStorySentences() { return false; }
+  function clearStorySentenceSelection() { return false; }
+  function toggleStorySentence() { return; }
   function openDictionaryEntry(entry) {
     if (!entry || !entry.fa) return;
     closeStoryPopover();
@@ -1626,12 +1578,12 @@
 
     const list = STORIES.filter((s) => s.level === storyLevel);
     const info = $('#readingInfo');
-    if (info) info.textContent = list.length ? list.length + ' hikâye' : '';
+    if (info) info.textContent = list.length ? list.length + ' hikaye' : '';
 
     if (!list.length) {
       const e = el('div', 'empty');
       e.appendChild(el('div', 'big', '📖'));
-      e.appendChild(el('div', '', STORIES.length ? 'Bu seviyede henüz hikâye yok.' : 'Henüz hikâye eklenmedi.'));
+      e.appendChild(el('div', '', STORIES.length ? 'Bu seviyede henüz hikaye yok.' : 'Henüz hikaye eklenmedi.'));
       if (!STORIES.length) e.appendChild(el('div', 'small', 'Yönetici girişinden Bulut yönetimi > Hikayeler bölümünden eklenebilir.'));
       box.appendChild(e);
       return;
@@ -1644,7 +1596,7 @@
       summary.type = 'button';
       summary.setAttribute('aria-expanded', 'false');
       const title = el('span', 'story-title');
-      const fa = el('span', 'story-title-fa', story.titleFa || `Hikâye ${i + 1}`);
+      const fa = el('span', 'story-title-fa', story.titleFa || `Hikaye ${i + 1}`);
       fa.setAttribute('dir', 'rtl');
       title.append(fa, el('span', 'story-title-tr', story.titleTr || ''));
       const arrow = el('span', 'story-arrow', '▾');
@@ -1652,15 +1604,33 @@
 
       const body = el('div', 'story-body');
       body.hidden = true;
+
+      // Üst araç çubuğu: hikaye yalnızca bu butonla kapatılır.
+      const toolbar = el('div', 'story-body-toolbar');
+      const hint = el('div', 'story-hint', 'Kelimeye dokun → anlam/favori. Türkçe için üstteki "Satır Altı Çeviri" anahtarını kullan.');
+      const closeBtn = el('button', 'story-close-btn', 'Kapat');
+      closeBtn.type = 'button';
+      closeBtn.addEventListener('click', function (ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        closeStoryPopover();
+        body.hidden = true;
+        arrow.textContent = '▾';
+        summary.setAttribute('aria-expanded', 'false');
+      });
+      toolbar.append(hint, closeBtn);
+      body.appendChild(toolbar);
+
+      // Body içi tıklamalar asla hikayeyi kapatmasın (bubbling/sızıntı koruması).
+      body.addEventListener('click', function (ev) { ev.stopPropagation(); });
+
       if (story.fa) {
-        if (story.tr) body.appendChild(el('div', 'story-hint', 'Kelimeye dokun → anlam/favori · Satır altı çeviri anahtarıyla Türkçeyi aç/kapat'));
         const prose = el('p', 'story-prose');
         prose.setAttribute('dir', 'rtl');
         const pairs = alignStorySentences(story.fa, story.tr);
         pairs.forEach(function (pair, idx) {
           const sentence = el('span', 'story-sentence-inline');
-          sentence.tabIndex = 0;
-          sentence.setAttribute('aria-expanded', 'false');
+          // Cümle toggle kaldırıldı: Farsça sabit, Türkçe sadece anahtarla.
           if (pair.tr) sentence.setAttribute('data-tr', pair.tr);
           else sentence.classList.add('no-tr');
           const faLine = el('span', 'story-sentence-fa-inline');
@@ -1673,17 +1643,6 @@
             trLine.hidden = true;
             sentence.appendChild(trLine);
           }
-          sentence.addEventListener('click', function (ev) {
-            ev.stopPropagation();
-            toggleStorySentence(sentence);
-          });
-          sentence.addEventListener('keydown', function (ev) {
-            if (ev.target !== sentence) return;
-            if (ev.key === 'Enter' || ev.key === ' ' || ev.key === 'Spacebar') {
-              ev.preventDefault();
-              toggleStorySentence(sentence);
-            }
-          });
           prose.appendChild(sentence);
           if (idx < pairs.length - 1) prose.appendChild(document.createTextNode(' '));
         });
@@ -1699,29 +1658,29 @@
         node.textContent = story.pron;
         body.appendChild(node);
       }
-      if (!body.children.length) {
-        body.appendChild(el('div', 'muted small', 'Bu hikâyede metin yok.'));
+      if (!story.fa && !story.tr && !story.pron) {
+        body.appendChild(el('div', 'muted small', 'Bu hikayede metin yok.'));
       }
 
-      summary.addEventListener('click', () => {
-        const willOpen = body.hidden;
+      summary.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        // Hikaye yalnızca açıkça "Kapat" butonuyla kapansın; tekrar dokunmak kapatmasın.
+        if (!body.hidden) return;
         $$('#readingList .story-body').forEach((x) => { x.hidden = true; });
         closeStoryPopover();
-        restoreStorySentences(document);
         $$('#readingList .story-arrow').forEach((x) => { x.textContent = '▾'; });
         $$('#readingList .story-summary').forEach((x) => x.setAttribute('aria-expanded', 'false'));
-        body.hidden = !willOpen;
-        arrow.textContent = willOpen ? '▴' : '▾';
-        summary.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
-        if (!willOpen) closeStoryPopover();
-        else applyStoryInterlinearMode(body);
+        body.hidden = false;
+        arrow.textContent = '▴';
+        summary.setAttribute('aria-expanded', 'true');
+        applyStoryInterlinearMode(body);
       });
 
       wrap.append(summary, body);
       box.appendChild(wrap);
     });
   }
-
   function toggleFav(id) {
     if (favorites.includes(id)) favorites = favorites.filter((x) => x !== id);
     else favorites = [id].concat(favorites);
@@ -2507,12 +2466,10 @@
   }
 
     // Android geri tuşu / Escape için tek gezinme noktası.
+  // Android geri tuşu / Escape için tek gezinme noktası.
   function handleBack() {
     if (storyPopover) {
       closeStoryPopover();
-      return;
-    }
-    if (clearStorySentenceSelection()) {
       return;
     }
     if (sheetStack.length) {
