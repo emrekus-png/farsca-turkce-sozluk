@@ -58,6 +58,9 @@ jobs:
           if [ ! -d android ]; then npx cap add android; fi
           npx cap sync android
 
+      - name: Bildirim izinlerini ekle
+        run: node scripts/patch-android-notifications.js
+
       - name: Özel Android kaynaklarını uygula
         run: |
           if [ -d resources/launcher ]; then

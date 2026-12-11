@@ -359,6 +359,65 @@ main { flex: 1; padding: 0 16px 16px; }
 .score { text-align: center; padding: 18px 0; }
 .score b { display: block; font-size: 2.4rem; color: var(--accent); }
 
+/* ---------- Favoriler / akıllı tekrar ---------- */
+.panel-actions { display: flex; align-items: center; gap: 10px; }
+.reminder-btn { width: 36px; height: 36px; border-radius: 11px; }
+.reminder-btn svg { width: 18px; height: 18px; }
+.fav-quiz-actions { display: grid; gap: 8px; margin: 10px 0 14px; }
+.fav-quiz-actions .fav-quiz-btn { margin: 0; width: 100%; }
+.secondary-btn {
+  border: 1px solid var(--border); background: var(--surface); color: var(--accent);
+  border-radius: 12px; padding: 12px 18px; font-weight: 700;
+}
+.secondary-btn.full { width: 100%; }
+.secondary-btn:active { transform: scale(.98); }
+.secondary-btn:disabled { opacity: .5; cursor: not-allowed; }
+.fav-filters { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 4px; }
+.fav-filters .chip { display: inline-flex; align-items: center; gap: 4px; }
+.chip.active .count { background: rgba(255, 255, 255, .22); color: var(--on-accent); }
+.review-progress { display: inline-flex; align-items: center; gap: 3px; margin-left: auto; align-self: center; }
+.review-progress i {
+  width: 7px; height: 7px; border-radius: 50%; display: block;
+  background: var(--surface-2); border: 1px solid var(--border);
+}
+.review-progress i.on { background: var(--accent); border-color: var(--accent); }
+.review-due {
+  align-self: center; font-size: .62rem; font-weight: 700; letter-spacing: .02em;
+  color: var(--accent-warm); background: rgba(211, 154, 23, .14);
+  border-radius: 99px; padding: 2px 7px; white-space: nowrap;
+}
+.fav-restore-btn {
+  margin-top: 9px; width: 100%; border: 1px dashed var(--border);
+  background: transparent; color: var(--accent); border-radius: 10px;
+  padding: 8px 10px; font-size: .78rem; font-weight: 700;
+}
+.fav-restore-btn:active { background: var(--accent-soft); }
+.quiz-result-note { margin: 6px 0 14px; color: var(--muted); font-size: .86rem; text-align: center; line-height: 1.5; }
+.quiz-actions { display: grid; gap: 8px; margin-top: 14px; }
+.quiz-actions .secondary-btn { width: 100%; }
+.quiz-wrong-list { display: grid; gap: 8px; margin: 8px 0 4px; }
+.quiz-wrong-item {
+  display: flex; align-items: center; gap: 10px;
+  background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: 12px; padding: 10px 12px;
+}
+.quiz-wrong-info { flex: 1; min-width: 0; }
+.quiz-wrong-fa {
+  font-family: "Noto Naskh Arabic", "Amiri", serif; font-size: 1.1rem;
+  direction: rtl; text-align: right; line-height: 1.4;
+}
+.quiz-wrong-tr { font-size: .85rem; font-weight: 600; line-height: 1.4; }
+.fav-add-btn {
+  border: 1px solid var(--border); background: var(--surface); color: var(--accent);
+  border-radius: 99px; padding: 6px 10px; font-size: .72rem; font-weight: 700;
+  white-space: nowrap; flex: 0 0 auto;
+}
+.fav-add-btn.added {
+  color: var(--accent-warm); border-color: rgba(211, 154, 23, .45);
+  background: rgba(211, 154, 23, .14);
+}
+.fav-add-btn:disabled { opacity: .8; cursor: default; }
+
 /* ---------- Alt bar ---------- */
 .bottombar {
   display: flex; justify-content: center; gap: 8px; align-items: center;
@@ -615,3 +674,15 @@ main { flex: 1; padding: 0 16px 16px; }
   background: color-mix(in srgb, var(--accent-2, #b45309) 12%, transparent);
 }
 .story-pop-note { color: var(--muted); font-size:.72rem; margin-bottom:4px; font-style: italic; }
+
+/* Hikaye kelime alt kartı (sözlük popover) */
+.story-word-panel { max-width: 560px; }
+.story-word-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.story-word-fa-wrap { min-width: 0; }
+.story-word-fa { font-family: "Noto Naskh Arabic","Amiri",serif; font-size: 1.7rem; line-height: 1.4; direction: rtl; font-weight: 700; }
+.story-word-note { color: var(--muted); font-size: .75rem; margin-top: 4px; font-style: italic; }
+.story-word-pron { color: var(--muted); font-size: .9rem; margin-bottom: 6px; }
+.story-word-tr { font-size: 1rem; font-weight: 700; line-height: 1.5; }
+.story-word-missing { color: var(--muted); font-size: .9rem; line-height: 1.5; font-style: italic; }
+.story-word-actions { margin-top: 12px; display: flex; gap: 8px; flex-wrap: wrap; }
+.story-word-fav { flex-shrink: 0; }

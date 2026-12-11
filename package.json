@@ -1,6 +1,6 @@
 {
   "name": "fa-tr-sozluk",
-  "version": "1.9.1",
+  "version": "1.10.0",
   "private": true,
   "description": "Fars�a - T�rk�e / T�rk�e - Fars�a �evrimd��� s�zl�k (Capacitor APK)",
   "scripts": {
@@ -12,7 +12,8 @@
   "dependencies": {
     "@capacitor/android": "^6.2.0",
     "@capacitor/app": "^6.0.1",
-    "@capacitor/core": "^6.2.0"
+    "@capacitor/core": "^6.2.0",
+    "@capacitor/local-notifications": "^6.1.3"
   },
   "devDependencies": {
     "@capacitor/cli": "^6.2.0"

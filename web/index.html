@@ -31,7 +31,6 @@
       <button class="tab" data-tab="favorites" type="button">Favoriler <span class="count" id="favCount">0</span></button>
       <button class="tab" data-tab="history" type="button">Geçmiş</button>
       <button class="tab" data-tab="reading" type="button">Okuma Pratiği</button>
-      <button class="tab" data-tab="quiz" type="button">Quiz</button>
     </nav>
 
     <main>
@@ -79,9 +78,21 @@
       <section class="view" id="view-favorites">
         <div class="panel-head">
           <h2>Kaydettiğin kelimeler</h2>
-          <button class="link-btn" id="btnExportFav" type="button">JSON indir</button>
+          <div class="panel-actions">
+            <button class="link-btn" id="btnExportFav" type="button">JSON indir</button>
+            <button class="icon-btn reminder-btn" id="btnReminder" type="button" aria-label="Tekrar hatırlatıcısı" title="Tekrar hatırlatıcısı">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></svg>
+            </button>
+          </div>
         </div>
-        <button class="primary-btn full fav-quiz-btn" id="btnFavQuiz" type="button">Bu listeyle quiz oluştur</button>
+        <div class="fav-quiz-actions">
+          <button class="primary-btn fav-quiz-btn" id="btnSmartQuiz" type="button">Akıllı Tekrar Quizi</button>
+          <button class="secondary-btn fav-quiz-btn" id="btnGeneralQuiz" type="button">Genel Sözlük Quizi (10 Soru)</button>
+        </div>
+        <div class="fav-filters" id="favFilters" role="tablist" aria-label="Favori filtresi">
+          <button class="chip active" data-fav-filter="due" type="button" role="tab">Tekrar Edilecekler <span class="count" id="favDueCount">0</span></button>
+          <button class="chip" data-fav-filter="learned" type="button" role="tab">Öğrenilenler <span class="count" id="favLearnedCount">0</span></button>
+        </div>
         <div id="favList" class="results"></div>
       </section>
 
@@ -118,21 +129,14 @@
         <div class="reading-list" id="readingList"></div>
       </section>
 
-      <!-- QUIZ -->
+      <!-- QUIZ (sekme değil; Favoriler ekranından açılır) -->
       <section class="view" id="view-quiz">
         <div class="quiz-card" id="quizCard">
           <div class="quiz-top">
             <span id="quizProgress" class="muted small">Hazır</span>
-            <button class="link-btn" id="btnNewQuiz" type="button">Yeni quiz</button>
+            <button class="link-btn" id="btnQuizBack" type="button">Favorilere dön</button>
           </div>
-          <div id="quizBody">
-            <p class="quiz-hint" id="quizHint">Rastgele 10 kelime ile kendini sına.</p>
-            <div class="quiz-sources" id="quizSources">
-              <button class="chip active" data-quiz-source="random" type="button">Rastgele</button>
-              <button class="chip" data-quiz-source="favorites" type="button">Favorilerim</button>
-            </div>
-            <button class="primary-btn" id="btnStartQuiz" type="button">Başla</button>
-          </div>
+          <div id="quizBody"></div>
         </div>
       </section>
     </main>
@@ -221,6 +225,35 @@
             <button class="ghost-btn" id="btnCloudExportJsonSettings" type="button">Bulutu indir (JSON)</button>
           </div>
         </div>        <button class="primary-btn" type="button" data-close="settingsSheet">Tamam</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TEKRAR HATIRLATICI -->
+  <div class="sheet" id="reminderSheet" hidden>
+    <div class="sheet-backdrop" data-close="reminderSheet"></div>
+    <div class="sheet-panel">
+      <div class="sheet-head">
+        <h2>Tekrar hatırlatıcısı</h2>
+        <button class="icon-btn" type="button" data-close="reminderSheet" aria-label="Kapat">×</button>
+      </div>
+      <div class="sheet-body">
+        <label class="switch-row">
+          <span>
+            <b>Günlük hatırlatmalar</b>
+            <small>Tekrar zamanı gelen en az 3 favori kelimen olduğunda yerel bildirim gönderilir.</small>
+          </span>
+          <input id="reminderEnabled" type="checkbox">
+        </label>
+        <label class="field">
+          <span>Bildirim saati</span>
+          <input id="reminderTime" type="time" value="20:00" step="60">
+        </label>
+        <p class="muted small" id="reminderStatus">Hatırlatıcı kapalı.</p>
+        <p class="muted small">Bildirimler cihazda planlanır; internet bağlantısı gerekmez ve Firebase kullanılmaz. Android 13 ve üzerinde bir kez bildirim izni istenir.</p>
+      </div>
+      <div class="sheet-foot">
+        <button class="primary-btn" type="button" data-close="reminderSheet">Tamam</button>
       </div>
     </div>
   </div>

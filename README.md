@@ -6,7 +6,10 @@
 
 - Otomatik yön algılama: Farsça yazarsan Farsça→Türkçe, Türkçe yazarsan Türkçe→Farsça. Arama kutusunun altındaki yön düğmesiyle sabit yön seçebilir, **Otomatik** ile geri dönebilirsin.
 - Telaffuz: Farsça kelimenin yanında küçük, soluk Latin harfli okunuş; isteğe bağlı örnek cümleler
-- Favoriler, arama geçmişi, kelime kopyalama, quiz (rastgele 10 kelime veya favori listenin tamamı)
+- **4 sekme:** Sözlük, Favoriler, Geçmiş, Okuma Pratiği
+- Favorilerde **Akıllı Tekrar** (aralıklı tekrar) quizi: yalnızca tekrar zamanı gelen kelimeler; öğrenilenler ve tekrar edilecekler filtreleri
+- Genel sözlük quizi (rastgele 10 kelime) ve arama geçmişi, kelime kopyalama
+- Çevrimdışı **tekrar hatırlatıcısı**: her gün seçtiğin saatte, tekrar zamanı gelen 3+ favori varsa yerel bildirim
 - Tek tek kelime ekleme herkese açık; yeni kelimeler **onaya gönderilir**, yönetici onaylayınca herkes görür
 - Yönetici: PIN + Firebase girişiyle **onay kuyruğu**, bulut kelime düzenleme/silme ve toplu ekleme
 - İnternet olmadan da çalışır; kelimeler cihazda saklanır, bağlantı gelince bulutla senkron olur
@@ -127,7 +130,7 @@ Yeni eklediğin bir kelimenin fiil sayılması için **Tür: fiil** yazman yeter
 
 ### Okuma pratiği hikâyeleri
 
-Uygulamada **Geçmiş** ile **Quiz** arasında `Okuma Pratiği` sekmesi vardır. Seviye sırası **Zor → Orta → Kolay** şeklindedir. Hikâyeler `data/stories.json` içindeki gömülü içerikten gelir; admin ayrıca uygulama içinden **Bulut yönetimi > Hikayeler** sekmesinden hikaye ekleyip düzenleyebilir/silebilir. Bu hikayeler Firestore `stories` koleksiyonuna kaydedilir ve cihazlara senkronize edilir; sadece admin yazabilir. Farsça metin düz yazı olarak kalır; bir cümleye dokununca o cümle yerinde Türkçeye döner, tekrar dokununca Farsçaya geri gelir. Aynı anda tek cümle Türkçe olur; satır uzunluğu farkından doğan ufak kayma olabilir. Fiile dokununca anlam/favori penceresi çıkar; fiil olmayan kelimelerde anlam penceresi açılmaz. Penceredeki mastara dokununca Sözlük sekmesinde o mastarın kartı açılır. Çekimler sözlük kartının sağındaki çekim düğmesinden görülebilir. Telaffuz hikâyenin altında kalır. Favoriye ekleme popover’dan yapılır.
+Uygulamada **Sözlük → Favoriler → Geçmiş → Okuma Pratiği** sırasıyla 4 sekme vardır; `Okuma Pratiği` son sekmedir. Seviye sırası **Zor → Orta → Kolay** şeklindedir. Hikâyeler `data/stories.json` içindeki gömülü içerikten gelir; admin ayrıca uygulama içinden **Bulut yönetimi > Hikayeler** sekmesinden hikaye ekleyip düzenleyebilir/silebilir. Bu hikayeler Firestore `stories` koleksiyonuna kaydedilir ve cihazlara senkronize edilir; sadece admin yazabilir. Farsça metin düz yazı olarak kalır; bir cümleye dokununca o cümle yerinde Türkçeye döner, tekrar dokununca Farsçaya geri gelir. Aynı anda tek cümle Türkçe olur; satır uzunluğu farkından doğan ufak kayma olabilir. Fiile dokununca anlam/favori penceresi çıkar; fiil olmayan kelimelerde anlam penceresi açılmaz. Penceredeki mastara dokununca Sözlük sekmesinde o mastarın kartı açılır. Çekimler sözlük kartının sağındaki çekim düğmesinden görülebilir. Telaffuz hikâyenin altında kalır. Favoriye ekleme popover’dan yapılır.
 
 Format:
 

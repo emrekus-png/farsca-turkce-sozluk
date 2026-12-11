@@ -7,6 +7,8 @@
     settings: 'fatr.settings.v1',
     custom: 'fatr.custom.v1',
     favs: 'fatr.favorites.v1',
+    favReview: 'fatr.favorites.review.v1',
+    reminder: 'fatr.reminder.v1',
     history: 'fatr.history.v1',
     cloud: 'fatr.cloud.v1',
     submitted: 'fatr.submitted.v1',
@@ -49,10 +51,190 @@
     }
   }
 
+  /* ================= Favori tekrar verisi (tamamen yerel) ================= */
+
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+
+  function dateKey(d) {
+    const x = d || new Date();
+    return x.getFullYear() + '-' + pad2(x.getMonth() + 1) + '-' + pad2(x.getDate());
+  }
+
+  function todayKey() { return dateKey(new Date()); }
+
+  function addDaysKey(days, base) {
+    const d = base ? new Date(base + 'T12:00:00') : new Date();
+    d.setHours(12, 0, 0, 0);
+    d.setDate(d.getDate() + Number(days || 0));
+    return dateKey(d);
+  }
+
+  function isValidDateKey(value) {
+    const s = String(value || '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+    const d = new Date(s + 'T12:00:00');
+    return !isNaN(d.getTime()) && dateKey(d) === s;
+  }
+
+  function defaultReview() {
+    return { streak: 0, nextReviewDate: todayKey(), isLearned: false };
+  }
+
+  // Eski kayıtların eksik/null alanlarını veri kaybetmeden tamamlar.
+  function normalizeReviewRecord(raw) {
+    const record = defaultReview();
+    let changed = false;
+    if (!raw || typeof raw !== 'object') {
+      return { record: record, changed: true, empty: true };
+    }
+    const streak = Number(raw.streak);
+    if (raw.streak == null || raw.streak === '' || !isFinite(streak)) {
+      record.streak = 0;
+      changed = true;
+    } else {
+      record.streak = Math.max(0, Math.floor(streak));
+      if (record.streak !== streak) changed = true;
+    }
+    if (!isValidDateKey(raw.nextReviewDate)) {
+      record.nextReviewDate = todayKey();
+      changed = true;
+    } else {
+      record.nextReviewDate = String(raw.nextReviewDate);
+    }
+    if (typeof raw.isLearned === 'boolean') {
+      record.isLearned = raw.isLearned;
+    } else if (raw.isLearned === 1 || raw.isLearned === '1' || raw.isLearned === 'true') {
+      record.isLearned = true;
+      changed = true;
+    } else {
+      record.isLearned = false;
+      changed = true;
+    }
+    return { record: record, changed: changed, empty: false };
+  }
+
+  function normalizeReminder(raw) {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    let hour = Number(src.hour);
+    let minute = Number(src.minute);
+    if (!isFinite(hour) || hour < 0 || hour > 23) hour = 20;
+    if (!isFinite(minute) || minute < 0 || minute > 59) minute = 0;
+    return { enabled: src.enabled === true, hour: Math.floor(hour), minute: Math.floor(minute) };
+  }
+
+  // v1 favori dizisini (ve varsa nesne kayıtlarını) güvenli biçimde taşır.
+  // Mevcut favoriler silinmez; yalnızca eksik tekrar alanları eklenir.
+  function normalizeFavoritesStore() {
+    const rawList = load(KEYS.favs, []);
+    const list = Array.isArray(rawList) ? rawList : [];
+    const existing = (favReview && typeof favReview === 'object' && !Array.isArray(favReview)) ? favReview : {};
+    const nextReview = Object.assign({}, existing);
+    const ids = [];
+    const seen = new Set();
+    let changed = false;
+
+    list.forEach(function (item) {
+      let id = '';
+      let embedded = null;
+      if (typeof item === 'string') {
+        id = item;
+      } else if (item && typeof item === 'object') {
+        id = String(item.id || item.wordId || '');
+        embedded = item;
+        changed = true;
+      }
+      id = String(id || '').trim();
+      if (!id || seen.has(id)) return;
+      seen.add(id);
+      ids.push(id);
+      const raw = Object.prototype.hasOwnProperty.call(existing, id) ? existing[id] : embedded;
+      const normalized = normalizeReviewRecord(raw);
+      if (!Object.prototype.hasOwnProperty.call(existing, id) || normalized.changed) changed = true;
+      nextReview[id] = normalized.record;
+    });
+
+    // Favoriden çıkarılmış eski kayıtlar varsa veri kaybı olmasın diye korunur.
+    favReview = nextReview;
+    favorites = ids;
+    if (changed || ids.length !== list.length || !Array.isArray(rawList)) {
+      save(KEYS.favs, favorites);
+      save(KEYS.favReview, favReview);
+    }
+  }
+
+  function reviewFor(id) {
+    let record = favReview[id];
+    if (!record || typeof record !== 'object') {
+      record = defaultReview();
+      favReview[id] = record;
+      save(KEYS.favReview, favReview);
+    }
+    return record;
+  }
+
+  function hasDueReview(entry) {
+    const record = reviewFor(entry.id);
+    return !record.isLearned && String(record.nextReviewDate) <= todayKey();
+  }
+
+  // Rozet ve bildirim sayımı sözlük havuzundan bağımsız, doğrudan yerel favori
+  // kayıtlarından hesaplanır; "sadece benim kelimelerim" filtresi sayıyı düşürmez.
+  function dueFavoriteIds() {
+    return favorites.filter(function (id) { return hasDueReview({ id: id }); });
+  }
+
+  function dueFavoritesCount() {
+    return dueFavoriteIds().length;
+  }
+
+  function dueFavoriteEntries() {
+    return favoriteEntries().filter(hasDueReview);
+  }
+
+  function activeFavoriteEntries() {
+    return favoriteEntries().filter(function (entry) { return !reviewFor(entry.id).isLearned; });
+  }
+
+  function learnedFavoriteEntries() {
+    return favoriteEntries().filter(function (entry) { return !!reviewFor(entry.id).isLearned; });
+  }
+
+  function saveFavorites() {
+    save(KEYS.favs, favorites);
+    save(KEYS.favReview, favReview);
+    updateFavBadge();
+    scheduleReminder();
+  }
+
+  function updateFavBadge() {
+    const badge = $('#favCount');
+    if (badge) badge.textContent = String(dueFavoritesCount());
+  }
+
+  function addFavorite(id) {
+    const key = String(id || '');
+    if (!key) return;
+    if (!favorites.includes(key)) favorites = [key].concat(favorites);
+    if (!favReview[key] || typeof favReview[key] !== 'object') favReview[key] = defaultReview();
+    saveFavorites();
+  }
+
+  function removeFavorite(id) {
+    const key = String(id || '');
+    favorites = favorites.filter(function (x) { return x !== key; });
+    delete favReview[key];
+    saveFavorites();
+  }
+
   let settings = Object.assign({}, DEFAULT_SETTINGS, load(KEYS.settings, {}));
   let custom = load(KEYS.custom, []);
   let favorites = load(KEYS.favs, []);
+  let favReview = load(KEYS.favReview, {});
+  let reminder = normalizeReminder(load(KEYS.reminder, {}));
+  let favFilter = 'due';
   let history = load(KEYS.history, []);
+
+  normalizeFavoritesStore();
   let approvedCloud = load(KEYS.cloud, []);
   let submittedIds = load(KEYS.submitted, []);
   let outbox = load(KEYS.outbox, []);
@@ -931,7 +1113,7 @@
     buildFaWordIndex();
     $('#footerCount').textContent = pool.length + ' kelime';
     $('#resultInfo').textContent = pool.length + ' kelime yüklendi';
-    syncQuizSources();
+    updateFavBadge();
   }
 
   function refreshStories() {
@@ -1287,19 +1469,55 @@
     box.appendChild(frag);
   }
 
+  function reviewProgress(record) {
+    const wrap = el('span', 'review-progress');
+    const filled = record.isLearned ? 3 : Math.max(0, Math.min(3, Number(record.streak) || 0));
+    wrap.title = record.isLearned
+      ? 'Öğrenildi (3/3)'
+      : 'Öğrenme serisi: ' + filled + '/3' + (record.nextReviewDate ? ' · Sonraki tekrar: ' + record.nextReviewDate : '');
+    for (let i = 0; i < 3; i++) {
+      wrap.appendChild(el('i', i < filled ? 'on' : ''));
+    }
+    return wrap;
+  }
+
   function renderFavorites() {
     const box = $('#favList');
+    if (!box) return;
     box.innerHTML = '';
-    const list = favoriteEntries();
-    $('#favCount').textContent = favorites.length;
-    const quizBtn = $('#btnFavQuiz');
-    if (quizBtn) {
-      quizBtn.textContent = 'Bu listeyle quiz oluştur' + (list.length ? ' (' + list.length + ')' : '');
-      quizBtn.disabled = !list.length;
-      quizBtn.title = list.length ? 'Favori listenle quiz oluştur' : 'Önce favorilere kelime ekle';
+    const all = favoriteEntries();
+    const active = activeFavoriteEntries();
+    const learned = learnedFavoriteEntries();
+    const due = all.filter(hasDueReview);
+
+    const smartBtn = $('#btnSmartQuiz');
+    if (smartBtn) {
+      smartBtn.textContent = due.length
+        ? 'Akıllı Tekrar Quizi (' + due.length + ')'
+        : 'Tüm Favorilerle Pratik Yap';
+      smartBtn.disabled = !all.length;
+      smartBtn.title = !all.length
+        ? 'Önce favorilere kelime ekle'
+        : (due.length ? 'Tekrar zamanı gelen ' + due.length + ' kelimeyle çalış' : 'Tüm favori kelimelerinle pratik yap');
     }
-    syncQuizSources();
-    if (!list.length) {
+    const generalBtn = $('#btnGeneralQuiz');
+    if (generalBtn) {
+      generalBtn.disabled = pool.length < 4;
+      generalBtn.title = pool.length < 4 ? 'Genel sözlük quizzesi için en az 4 kelime gerekli' : 'Ana sözlükten rastgele 10 soru';
+    }
+
+    const dueCount = $('#favDueCount');
+    const learnedCount = $('#favLearnedCount');
+    if (dueCount) dueCount.textContent = String(active.length);
+    if (learnedCount) learnedCount.textContent = String(learned.length);
+    $$('#favFilters .chip').forEach(function (b) {
+      const on = (b.dataset.favFilter || 'due') === favFilter;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    updateFavBadge();
+
+    if (!all.length) {
       const e = el('div', 'empty');
       e.appendChild(el('div', 'big', '☆'));
       e.appendChild(el('div', '', 'Henüz favori yok'));
@@ -1307,7 +1525,50 @@
       box.appendChild(e);
       return;
     }
-    list.forEach((e) => box.appendChild(card(e)));
+
+    const list = favFilter === 'learned' ? learned : active;
+    if (!list.length) {
+      const e = el('div', 'empty');
+      e.appendChild(el('div', 'big', favFilter === 'learned' ? '✓' : '☆'));
+      e.appendChild(el('div', '', favFilter === 'learned' ? 'Henüz öğrenilen kelime yok' : 'Tekrar edilecek kelime yok'));
+      e.appendChild(el('div', 'small', favFilter === 'learned' ? '3 doğru cevapla kelimeler buraya taşınır.' : 'Tüm favorilerin öğrenildi.'));
+      box.appendChild(e);
+      return;
+    }
+
+    list.slice().sort(function (a, b) {
+      const ra = reviewFor(a.id);
+      const rb = reviewFor(b.id);
+      if (favFilter === 'learned') {
+        return String(rb.nextReviewDate || '').localeCompare(String(ra.nextReviewDate || '')) ||
+          String(a.tr || '').localeCompare(String(b.tr || ''), 'tr');
+      }
+      return String(ra.nextReviewDate || '').localeCompare(String(rb.nextReviewDate || '')) ||
+        String(a.tr || '').localeCompare(String(b.tr || ''), 'tr');
+    }).forEach(function (entry) {
+      const node = card(entry);
+      const record = reviewFor(entry.id);
+      const line = node.querySelector('.word-line');
+      if (line) {
+        line.appendChild(reviewProgress(record));
+        if (hasDueReview(entry)) line.appendChild(el('span', 'review-due', 'Tekrar zamanı'));
+      }
+      if (record.isLearned) {
+        const restore = el('button', 'fav-restore-btn', '↺ Tekrar havuzuna al');
+        restore.type = 'button';
+        restore.title = 'Kelimeyi yeniden tekrar listesine al';
+        restore.addEventListener('click', function () {
+          record.isLearned = false;
+          record.streak = 0;
+          record.nextReviewDate = todayKey();
+          saveFavorites();
+          renderFavorites();
+          toast('Kelime tekrar listesine alındı');
+        });
+        node.appendChild(restore);
+      }
+      box.appendChild(node);
+    });
   }
 
   function renderHistory() {
@@ -1682,10 +1943,8 @@
     });
   }
   function toggleFav(id) {
-    if (favorites.includes(id)) favorites = favorites.filter((x) => x !== id);
-    else favorites = [id].concat(favorites);
-    save(KEYS.favs, favorites);
-    $('#favCount').textContent = favorites.length;
+    if (favorites.includes(id)) removeFavorite(id);
+    else addFavorite(id);
     renderResults();
     renderFavorites();
   }
@@ -1693,101 +1952,233 @@
   /* ============================== Sekmeler ============================== */
 
   function switchTab(name) {
-    $$('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
+    // Quiz ayrı bir sekme değil; Favoriler ekranının alt görünümüdür.
+    const activeTab = name === 'quiz' ? 'favorites' : name;
+    $$('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === activeTab));
     $$('.view').forEach((v) => v.classList.toggle('active', v.id === 'view-' + name));
     if (tabStack[tabStack.length - 1] !== name) tabStack.push(name);
     if (name === 'favorites') renderFavorites();
     if (name === 'history') renderHistory();
     if (name === 'reading') renderReading();
-    if (name === 'quiz') syncQuizSources();
   }
 
   /* ============================== Quiz ============================== */
 
-  const quiz = { list: [], i: 0, score: 0, dir: 'fa-tr', answered: false, source: 'random', optionPool: [] };
-  const QUIZ_SETUP_HTML = $('#quizBody') ? $('#quizBody').innerHTML : '';
-  let quizSource = 'random';
+  // Akıllı tekrar quizi favorilerden, genel sözlük quizi ana sözlükten çalışır.
+  // İkisi de yalnızca yerel `pool` / `favReview` verisini kullanır (Firebase yok).
+  const quiz = {
+    mode: 'smart',
+    list: [],
+    i: 0,
+    score: 0,
+    dir: 'fa-tr',
+    answered: false,
+    wrongEntries: [],
+    requeuedIds: new Set(),
+    reviewedIds: new Set(),
+    fallback: false,
+  };
 
   function favoriteEntries() {
     const byId = new Map(pool.map((e) => [e.id, e]));
     return favorites.map((id) => byId.get(id)).filter(Boolean);
   }
 
-  function syncQuizSources() {
-    const count = favoriteEntries().length;
-    $$('.quiz-sources .chip').forEach((b) => {
-      b.classList.toggle('active', b.dataset.quizSource === quizSource);
-      if (b.dataset.quizSource === 'favorites') b.textContent = 'Favorilerim (' + count + ')';
-    });
-    const hint = $('#quizHint');
-    if (hint) {
-      hint.textContent = quizSource === 'favorites'
-        ? (count ? 'Favori listenle kendini sına (' + count + ' kelime).' : 'Önce favorilere kelime ekle.')
-        : 'Rastgele 10 kelime ile kendini sına.';
+  function shuffleList(list) {
+    const out = (list || []).slice();
+    for (let i = out.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = out[i]; out[i] = out[j]; out[j] = tmp;
     }
+    return out;
   }
 
-  function bindQuizSetup() {
-    $$('.quiz-sources .chip').forEach((b) => b.addEventListener('click', () => {
-      quizSource = b.dataset.quizSource;
-      syncQuizSources();
-    }));
-    const start = $('#btnStartQuiz');
-    if (start) start.addEventListener('click', startQuiz);
-  }
-
-  function renderQuizSetup() {
-    const body = $('#quizBody');
-    if (!body) return;
-    body.innerHTML = QUIZ_SETUP_HTML;
-    bindQuizSetup();
-    syncQuizSources();
-    $('#quizProgress').textContent = 'Hazır';
-  }
-
-  function startQuiz() {
+  function startSmartQuiz() {
+    const favEntries = favoriteEntries();
+    if (!favEntries.length) {
+      toast('Önce favorilere kelime ekle');
+      return;
+    }
     if (pool.length < 4) {
       toast('Quiz için en az 4 kelime gerekli');
       return;
     }
-    const favEntries = favoriteEntries();
-    if (quizSource === 'favorites') {
-      if (!favEntries.length) {
-        toast('Önce favorilere kelime ekle');
-        return;
-      }
-      quiz.list = favEntries.slice().sort(() => Math.random() - 0.5);
-      quiz.optionPool = favEntries.slice();
-    } else {
-      quiz.list = pool.slice().sort(() => Math.random() - 0.5).slice(0, 10);
-      quiz.optionPool = pool;
-    }
-    quiz.source = quizSource;
+    const due = favEntries.filter(hasDueReview);
+    const source = due.length ? due : favEntries;
+    quiz.mode = 'smart';
+    quiz.fallback = !due.length;
+    quiz.list = shuffleList(source);
     quiz.i = 0;
     quiz.score = 0;
     quiz.dir = 'fa-tr';
+    quiz.answered = false;
+    quiz.wrongEntries = [];
+    quiz.requeuedIds = new Set();
+    quiz.reviewedIds = new Set();
     $('#quizBody').innerHTML = '';
+    switchTab('quiz');
     showQuestion();
+  }
+
+  function startDictionaryQuiz() {
+    if (pool.length < 4) {
+      toast('Genel sözlük quizzesi için en az 4 kelime gerekli');
+      return;
+    }
+    quiz.mode = 'dictionary';
+    quiz.fallback = false;
+    quiz.list = shuffleList(pool).slice(0, 10);
+    quiz.i = 0;
+    quiz.score = 0;
+    quiz.dir = 'fa-tr';
+    quiz.answered = false;
+    quiz.wrongEntries = [];
+    quiz.requeuedIds = new Set();
+    quiz.reviewedIds = new Set();
+    $('#quizBody').innerHTML = '';
+    switchTab('quiz');
+    showQuestion();
+  }
+
+  function recordReviewAnswer(id, correct) {
+    const record = reviewFor(id);
+    if (correct) {
+      record.streak = (Number(record.streak) || 0) + 1;
+      if (record.streak === 1) record.nextReviewDate = addDaysKey(2);
+      else if (record.streak === 2) record.nextReviewDate = addDaysKey(7);
+      if (record.streak >= 3) {
+        record.isLearned = true;
+        record.nextReviewDate = todayKey();
+      }
+    } else {
+      record.streak = 0;
+      record.nextReviewDate = addDaysKey(1);
+      record.isLearned = false;
+    }
+    save(KEYS.favReview, favReview);
+    updateFavBadge();
+    scheduleReminder();
+  }
+
+  function requeueWrongQuestion(current) {
+    if (!current || quiz.requeuedIds.has(current.id)) return;
+    quiz.requeuedIds.add(current.id);
+    const insertAt = Math.min(quiz.i + 4, quiz.list.length);
+    quiz.list.splice(insertAt, 0, current);
+  }
+
+  function addWrongEntry(entry) {
+    if (!entry || quiz.wrongEntries.some(function (x) { return x.id === entry.id; })) return;
+    quiz.wrongEntries.push(entry);
+  }
+
+  function quizOptionsFor(current) {
+    const labelOf = function (e) { return quiz.dir === 'fa-tr' ? e.tr : e.fa; };
+    const correctLabel = labelOf(current);
+    const seen = new Set([correctLabel]);
+    const picked = [];
+    const candidates = shuffleList(pool.filter(function (e) {
+      const label = labelOf(e);
+      return e && e.id !== current.id && label && !seen.has(label);
+    }));
+    candidates.forEach(function (e) {
+      if (picked.length >= 3) return;
+      const label = labelOf(e);
+      if (seen.has(label)) return;
+      seen.add(label);
+      picked.push(e);
+    });
+    // Aşırı küçük özel sözlüklerde bile 4 şık üretmeye çalış.
+    if (picked.length < 3) {
+      const used = new Set([current.id].concat(picked.map(function (e) { return e.id; })));
+      shuffleList(pool).forEach(function (e) {
+        if (picked.length >= 3) return;
+        if (!e || used.has(e.id) || !labelOf(e)) return;
+        used.add(e.id);
+        picked.push(e);
+      });
+    }
+    return [current].concat(picked).sort(function () { return Math.random() - 0.5; });
+  }
+
+  function quizResultWrongList(body) {
+    if (!quiz.wrongEntries.length) {
+      body.appendChild(el('div', 'quiz-result-note', 'Yanlışın yok, hepsini doğru bildin. 🎉'));
+      return;
+    }
+    body.appendChild(el('div', 'similar-head', 'Yanlış yaptıkların'));
+    const list = el('div', 'quiz-wrong-list');
+    quiz.wrongEntries.forEach(function (entry) {
+      const row = el('div', 'quiz-wrong-item');
+      const info = el('div', 'quiz-wrong-info');
+      const fa = el('div', 'quiz-wrong-fa', entry.fa);
+      fa.setAttribute('dir', 'rtl');
+      info.append(fa, el('div', 'quiz-wrong-tr', entry.tr));
+      row.appendChild(info);
+      const inFav = favorites.includes(entry.id);
+      const add = el('button', 'fav-add-btn' + (inFav ? ' added' : ''), inFav ? '★ Favoride' : '☆ Favorilere ekle');
+      add.type = 'button';
+      add.disabled = inFav;
+      add.title = inFav ? 'Bu kelime zaten favorilerinde' : 'Kelimeyi favori/tekrar listesine ekle';
+      add.addEventListener('click', function () {
+        addFavorite(entry.id);
+        add.textContent = '★ Favoride';
+        add.classList.add('added');
+        add.disabled = true;
+        toast('Favorilere eklendi');
+      });
+      row.appendChild(add);
+      list.appendChild(row);
+    });
+    body.appendChild(list);
+  }
+
+  function renderQuizResult() {
+    const body = $('#quizBody');
+    body.innerHTML = '';
+    const total = quiz.list.length;
+    $('#quizProgress').textContent = (quiz.mode === 'smart' ? 'Akıllı tekrar · ' : 'Genel sözlük · ') + 'Tamamlandı';
+
+    const score = el('div', 'score');
+    score.appendChild(el('b', '', quiz.score + '/' + total));
+    if (quiz.score === total) score.appendChild(el('div', '', 'Muhteşem! 🎉'));
+    else if (quiz.score >= total / 2) score.appendChild(el('div', '', 'İyi gidiyorsun 👍'));
+    else score.appendChild(el('div', '', 'Tekrar denemek ister misin?'));
+    body.appendChild(score);
+
+    if (quiz.mode === 'smart') {
+      const due = dueFavoriteEntries().length;
+      body.appendChild(el('div', 'quiz-result-note', quiz.fallback
+        ? 'Tüm favorilerinle pratik yaptın.'
+        : (due ? 'Yanlış cevaplar yarın tekrar sorulacak. ' + due + ' kelime kaldı.' : 'Bugünkü tekrarlarını tamamladın. ✨')));
+    } else {
+      quizResultWrongList(body);
+    }
+
+    const actions = el('div', 'quiz-actions');
+    const again = el('button', 'primary-btn full', quiz.mode === 'smart' ? 'Tekrar başlat' : 'Yeni 10 soru');
+    again.type = 'button';
+    again.addEventListener('click', quiz.mode === 'smart' ? startSmartQuiz : startDictionaryQuiz);
+    const back = el('button', 'secondary-btn full', 'Favorilere dön');
+    back.type = 'button';
+    back.addEventListener('click', function () { switchTab('favorites'); });
+    actions.append(again, back);
+    body.appendChild(actions);
   }
 
   function showQuestion() {
     quiz.answered = false;
     const body = $('#quizBody');
+    if (!body) return;
     body.innerHTML = '';
     if (quiz.i >= quiz.list.length) {
-      $('#quizProgress').textContent = (quiz.source === 'favorites' ? 'Favoriler · ' : '') + 'Tamamlandı';
-      const score = el('div', 'score');
-      score.appendChild(el('b', '', quiz.score + '/' + quiz.list.length));
-      score.appendChild(el('div', '', quiz.score === quiz.list.length ? 'Muhteşem! 🎉' : quiz.score >= quiz.list.length / 2 ? 'İyi gidiyorsun 👍' : 'Tekrar denemek ister misin?'));
-      body.appendChild(score);
-      const again = el('button', 'primary-btn full', 'Tekrar başla');
-      again.type = 'button';
-      again.addEventListener('click', startQuiz);
-      body.appendChild(again);
+      renderQuizResult();
       return;
     }
 
-    $('#quizProgress').textContent = (quiz.source === 'favorites' ? 'Favoriler · ' : '') +
+    $('#quizProgress').textContent = (quiz.mode === 'smart'
+      ? (quiz.fallback ? 'Tüm favoriler · ' : 'Akıllı tekrar · ')
+      : 'Genel sözlük · ') +
       (quiz.i + 1) + ' / ' + quiz.list.length + ' · ' + quiz.score + ' doğru';
     const current = quiz.list[quiz.i];
     const answer = quiz.dir === 'fa-tr' ? current.tr : current.fa;
@@ -1798,53 +2189,299 @@
     word.appendChild(prompt);
     body.appendChild(word);
 
-    const labelOf = (e) => (quiz.dir === 'fa-tr' ? e.tr : e.fa);
-    const currentLabel = labelOf(current);
-    let wrong = (quiz.source === 'favorites' ? quiz.optionPool : pool).filter(
-      (e) => e.id !== current.id && labelOf(e) !== currentLabel
-    );
-    if (wrong.length < 3) {
-      const have = new Set(wrong.map((e) => e.id));
-      wrong = wrong.concat(pool.filter(
-        (e) => e.id !== current.id && !have.has(e.id) && labelOf(e) !== currentLabel
-      ));
-    }
-    const distract = wrong.filter((e) => e.cat === current.cat || e.pos === current.pos);
-    let source = distract.length >= 3 ? distract : wrong;
-    const seenLabels = new Set([currentLabel]);
-    source = source.filter((e) => {
-      const label = labelOf(e);
-      if (!label || seenLabels.has(label)) return false;
-      seenLabels.add(label);
-      return true;
-    });
-    const options = [current].concat(source.sort(() => Math.random() - 0.5).slice(0, 3)).sort(() => Math.random() - 0.5);
-
+    const options = quizOptionsFor(current);
     const optBox = el('div', 'quiz-options');
-    options.forEach((o) => {
+    options.forEach(function (o) {
       const label = quiz.dir === 'fa-tr' ? o.tr : o.fa;
       const b = el('button', 'option', label);
       b.type = 'button';
       if (quiz.dir === 'tr-fa') b.setAttribute('dir', 'rtl');
-      b.addEventListener('click', () => {
+      b.addEventListener('click', function () {
         if (quiz.answered) return;
         quiz.answered = true;
         const correct = o.id === current.id;
         if (correct) quiz.score++;
         b.classList.add(correct ? 'correct' : 'wrong');
         if (!correct) {
-          const right = options.find((x) => x.id === current.id);
-          const rightBtn = $$('.option', optBox).find((x) => x.textContent === (quiz.dir === 'fa-tr' ? right.tr : right.fa));
+          const right = options.find(function (x) { return x.id === current.id; });
+          const rightBtn = $$('.option', optBox).find(function (x) {
+            return x.textContent === (quiz.dir === 'fa-tr' ? right.tr : right.fa);
+          });
           if (rightBtn) rightBtn.classList.add('correct');
+        }
+        if (quiz.mode === 'smart') {
+          // Aynı kelimenin oturum içinde tekrar sorulması kayıtlı tekrar tarihini
+          // ikinci kez değiştirmez; ilk cevap esas alınır.
+          if (!quiz.reviewedIds.has(current.id)) {
+            quiz.reviewedIds.add(current.id);
+            recordReviewAnswer(current.id, correct);
+            if (!correct) requeueWrongQuestion(current);
+          }
+        } else if (!correct) {
+          addWrongEntry(current);
         }
         const feedback = el('div', 'quiz-feedback', correct ? '✓ Doğru!' : '✗ Doğrusu: ' + answer);
         feedback.style.color = correct ? '#2e8b50' : 'var(--danger)';
         body.appendChild(feedback);
-        setTimeout(() => { quiz.i++; showQuestion(); }, 1100);
+        setTimeout(function () { quiz.i++; showQuestion(); }, 1100);
       });
       optBox.appendChild(b);
     });
     body.appendChild(optBox);
+  }
+
+  /* ==================== Yerel tekrar hatırlatıcısı (offline) ==================== */
+  // Bildirimler yalnızca cihazda planlanır. Firebase'e hiçbir okuma/yazma yapılmaz.
+  // Gelecek günlerin tekrar sayıları yerel favori verisinden önceden hesaplanır;
+  // uygulama kapalıyken de planlanan yerel bildirimler çalışır.
+
+  const REVIEW_NOTIFICATION_BASE = 8100000;
+  const REVIEW_NOTIFICATION_COUNT = 31;
+  let reminderScheduleTimer = null;
+  let reminderApplyToken = 0;
+
+  function getLocalNotificationsPlugin() {
+    try {
+      const cap = window.Capacitor;
+      if (!cap) return null;
+      const headers = cap.PluginHeaders || [];
+      const hasNative = headers.some(function (h) { return h && h.name === 'LocalNotifications'; });
+      if (!hasNative) return null;
+      if (!cap.Plugins) cap.Plugins = {};
+      if (!cap.Plugins.LocalNotifications && typeof cap.registerPlugin === 'function') {
+        cap.registerPlugin('LocalNotifications');
+      }
+      return cap.Plugins.LocalNotifications || null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function reminderTimeText() {
+    return pad2(reminder.hour) + ':' + pad2(reminder.minute);
+  }
+
+  function syncReminderUI() {
+    const toggle = $('#reminderEnabled');
+    if (toggle) toggle.checked = !!reminder.enabled;
+    const time = $('#reminderTime');
+    if (time) time.value = reminderTimeText();
+    const status = $('#reminderStatus');
+    if (!status) return;
+    if (!reminder.enabled) {
+      status.textContent = 'Hatırlatıcı kapalı.';
+      return;
+    }
+    const due = dueFavoritesCount();
+    const native = !!getLocalNotificationsPlugin();
+    status.textContent = 'Açık · Her gün ' + reminderTimeText() +
+      ' · Bugün tekrar zamanı gelen ' + due + ' kelime var.' +
+      (native ? '' : ' (Bu önizlemede arka plan bildirimi planlanamaz.)');
+  }
+
+  function openReminderSheet() {
+    syncReminderUI();
+    openSheet('reminderSheet');
+  }
+
+  function requestNotificationPermission() {
+    const plugin = getLocalNotificationsPlugin();
+    if (plugin) {
+      return Promise.resolve()
+        .then(function () { return plugin.checkPermissions(); })
+        .then(function (perm) {
+          if (perm && perm.display === 'granted') return true;
+          return plugin.requestPermissions().then(function (res) {
+            return !!(res && res.display === 'granted');
+          });
+        })
+        .catch(function () { return false; });
+    }
+    if (typeof window !== 'undefined' && typeof window.Notification !== 'undefined') {
+      if (window.Notification.permission === 'granted') return Promise.resolve(true);
+      try {
+        return window.Notification.requestPermission().then(function (res) { return res === 'granted'; })
+          .catch(function () { return false; });
+      } catch (e) { return Promise.resolve(false); }
+    }
+    return Promise.resolve(false);
+  }
+
+  function bindReminderNotifications() {
+    const plugin = getLocalNotificationsPlugin();
+    if (!plugin || typeof plugin.addListener !== 'function') return;
+    plugin.addListener('localNotificationActionPerformed', function () {
+      try {
+        switchTab('favorites');
+        renderFavorites();
+      } catch (e) {}
+    }).catch(function () {});
+  }
+
+  // Android 13+ bildirim izni requestNotificationPermission içinde istenir.
+  // Android 12+ kesin alarm ayarı ayrıca kontrol edilir; kapalıysa sistem ayarına yönlendirilir.
+  function prepareExactAlarms(plugin) {
+    if (!plugin || typeof plugin.checkExactNotificationSetting !== 'function') {
+      return Promise.resolve(true);
+    }
+    return Promise.resolve()
+      .then(function () { return plugin.checkExactNotificationSetting(); })
+      .then(function (res) {
+        if (res && res.exact_alarm === 'granted') return true;
+        if (typeof plugin.changeExactNotificationSetting !== 'function') return false;
+        return Promise.resolve()
+          .then(function () { return plugin.changeExactNotificationSetting(); })
+          .then(function (second) { return !!(second && second.exact_alarm === 'granted'); })
+          .catch(function () { return false; });
+      })
+      .catch(function () { return false; });
+  }
+
+  function handleReminderResume() {
+    updateFavBadge();
+    if (reminder.enabled) scheduleReminder();
+    const sheet = document.getElementById('reminderSheet');
+    if (sheet && !sheet.hidden) syncReminderUI();
+    const favView = document.getElementById('view-favorites');
+    if (favView && favView.classList.contains('active')) renderFavorites();
+  }
+
+  function cancelReminderNotifications(includeDelivered) {
+    const plugin = getLocalNotificationsPlugin();
+    if (!plugin) return Promise.resolve();
+    return Promise.resolve()
+      .then(function () { return plugin.getPending ? plugin.getPending() : { notifications: [] }; })
+      .then(function (res) {
+        const pending = (res && res.notifications) || [];
+        const ours = pending.filter(function (n) {
+          return n && n.id >= REVIEW_NOTIFICATION_BASE && n.id < REVIEW_NOTIFICATION_BASE + 1000;
+        }).map(function (n) { return { id: n.id }; });
+        if (!ours.length) return null;
+        return plugin.cancel({ notifications: ours });
+      })
+      .catch(function () {})
+      .then(function () {
+        if (includeDelivered && plugin.removeAllDeliveredNotifications) {
+          return plugin.removeAllDeliveredNotifications().catch(function () {});
+        }
+        return null;
+      });
+  }
+
+  // Bugünden itibaren her gün için, o gün tekrar zamanı gelmiş olacak
+  // (isLearned == false ve nextReviewDate <= gün) favori sayısı.
+  function projectedDueCounts() {
+    const records = favorites.map(function (id) {
+      return reviewFor(id);
+    }).filter(function (record) { return !record.isLearned; });
+    const out = [];
+    for (let d = 0; d < REVIEW_NOTIFICATION_COUNT; d++) {
+      const key = addDaysKey(d);
+      out.push({
+        date: key,
+        offset: d,
+        count: records.filter(function (record) {
+          return String(record.nextReviewDate) <= key;
+        }).length,
+      });
+    }
+    return out;
+  }
+
+  function applyReminderSchedule() {
+    const token = ++reminderApplyToken;
+    if (!reminder.enabled) return Promise.resolve();
+    const plugin = getLocalNotificationsPlugin();
+    if (!plugin) return Promise.resolve();
+    return Promise.resolve()
+      .then(function () { return plugin.checkPermissions(); })
+      .then(function (perm) {
+        if (token !== reminderApplyToken) return null;
+        if (!perm || perm.display !== 'granted') return null;
+        const plan = projectedDueCounts().filter(function (day) { return day.count >= 3; });
+        return cancelReminderNotifications(false).then(function () {
+          if (token !== reminderApplyToken || !plan.length) return null;
+          if (plugin.createChannel) {
+            return plugin.createChannel({
+              id: 'review-reminders',
+              name: 'Tekrar Hatırlatmaları',
+              description: 'Favori kelime tekrar zamanı bildirimleri',
+              importance: 3,
+              visibility: 1,
+            }).catch(function () {});
+          }
+          return null;
+        }).then(function () {
+          if (token !== reminderApplyToken || !plan.length) return null;
+          const notifications = [];
+          plan.forEach(function (day) {
+            const at = new Date(day.date + 'T' + pad2(reminder.hour) + ':' + pad2(reminder.minute) + ':00');
+            if (!isFinite(at.getTime()) || at.getTime() <= Date.now()) return;
+            notifications.push({
+              id: REVIEW_NOTIFICATION_BASE + day.offset,
+              title: 'Farsça Tekrar Zamanı',
+              body: 'Bugün gözden geçirmen gereken ' + day.count + ' favori kelimen var.',
+              schedule: { at: at, allowWhileIdle: true },
+              channelId: 'review-reminders',
+              autoCancel: true,
+              extra: { date: day.date, count: day.count },
+            });
+          });
+          if (!notifications.length) return null;
+          return plugin.schedule({ notifications: notifications });
+        });
+      })
+      .catch(function (err) {
+        console.warn('Yerel bildirim planlanamadı:', err);
+      });
+  }
+
+  function scheduleReminder() {
+    if (!reminder.enabled) return;
+    if (reminderScheduleTimer) clearTimeout(reminderScheduleTimer);
+    reminderScheduleTimer = setTimeout(function () {
+      reminderScheduleTimer = null;
+      applyReminderSchedule();
+    }, 350);
+  }
+
+  function setReminderEnabled(on) {
+    if (!on) {
+      reminder.enabled = false;
+      save(KEYS.reminder, reminder);
+      syncReminderUI();
+      cancelReminderNotifications(true).then(function () {
+        toast('Hatırlatıcı kapatıldı');
+      });
+      return;
+    }
+    const plugin = getLocalNotificationsPlugin();
+    if (!plugin) {
+      reminder.enabled = false;
+      save(KEYS.reminder, reminder);
+      syncReminderUI();
+      toast('Arka plan bildirimi yalnızca mobil uygulamada planlanabilir');
+      return;
+    }
+    requestNotificationPermission().then(function (ok) {
+      if (!ok) {
+        reminder.enabled = false;
+        save(KEYS.reminder, reminder);
+        syncReminderUI();
+        toast('Bildirim izni verilmedi');
+        return;
+      }
+      return prepareExactAlarms(plugin).then(function (exactOk) {
+        reminder.enabled = true;
+        save(KEYS.reminder, reminder);
+        syncReminderUI();
+        return applyReminderSchedule().then(function () {
+          toast(exactOk
+            ? 'Hatırlatıcı açıldı · ' + reminderTimeText()
+            : 'Hatırlatıcı açıldı · kesin alarm izni verilmedi, bildirim yaklaşık saatte gelebilir');
+        });
+      });
+    });
   }
 
   /* ============================== İçe / dışa aktarma ============================== */
@@ -2249,10 +2886,21 @@
           return !(normFa(x.fa) + '|' + normTr(x.tr) === oldKey);
         });
         save(KEYS.cloud, approvedCloud);
-        // favori/geçmiş id taşınması
+        // favori/geçmiş id taşınması (tekrar verisi de yeni id'ye taşınır)
         if (oldId !== entry.id) {
-          favorites = favorites.map(function (id) { return id === oldId ? entry.id : id; });
+          const moved = new Set();
+          favorites = favorites.map(function (id) { return id === oldId ? entry.id : id; })
+            .filter(function (id) {
+              if (moved.has(id)) return false;
+              moved.add(id);
+              return true;
+            });
+          if (favReview && Object.prototype.hasOwnProperty.call(favReview, oldId)) {
+            favReview[entry.id] = favReview[oldId];
+            delete favReview[oldId];
+          }
           save(KEYS.favs, favorites);
+          save(KEYS.favReview, favReview);
         }
         if (wasSeed && oldSeedKey && oldSeedKey !== newKey) {
           hiddenSeeds = Array.from(new Set(hiddenSeeds.concat([oldSeedKey])));
@@ -2384,7 +3032,6 @@
       dirToggleBtn.setAttribute('aria-label', dirToggleBtn.title);
     }
     if (dirToggleLabel) dirToggleLabel.textContent = dirCurrent;
-    syncQuizSources();
     syncSettingsUI();
   }
 
@@ -2465,7 +3112,6 @@
     }
   }
 
-    // Android geri tuşu / Escape için tek gezinme noktası.
   // Android geri tuşu / Escape için tek gezinme noktası.
   function handleBack() {
     if (storyPopover) {
@@ -2806,7 +3452,9 @@
     outbox = outbox.filter((x) => !ids.has(x.id));
     saveOutbox();
     favorites = favorites.filter((id) => !ids.has(id));
+    Object.keys(favReview || {}).forEach(function (id) { if (ids.has(id)) delete favReview[id]; });
     save(KEYS.favs, favorites);
+    save(KEYS.favReview, favReview);
     if (!quiet) { refreshPool(); renderFavorites(); }
   }
 
@@ -3849,8 +4497,12 @@
       custom = [];
       save(KEYS.custom, []);
       refreshPool();
-      favorites = favorites.filter((id) => pool.some((e) => e.id === id));
+      const validIds = new Set(pool.map((e) => e.id));
+      const removedFavIds = favorites.filter((id) => !validIds.has(id));
+      favorites = favorites.filter((id) => validIds.has(id));
+      removedFavIds.forEach(function (id) { delete favReview[id]; });
       save(KEYS.favs, favorites);
+      save(KEYS.favReview, favReview);
       renderResults();
       renderFavorites();
       toast('Eklenen kelimeler silindi');
@@ -3858,9 +4510,11 @@
 
     $('#btnResetData').addEventListener('click', () => {
       if (!confirm('Favoriler, geçmiş, eklediğin kelimeler ve ayarlar silinecek. Emin misin?')) return;
-      Object.values(KEYS).forEach((k) => { try { localStorage.removeItem(k); } catch (e) {} });
-      try { localStorage.removeItem('fatr.resolvedSuggestions.v1'); } catch (e) {}
-      location.reload();
+      cancelReminderNotifications(true).then(function () {
+        Object.values(KEYS).forEach((k) => { try { localStorage.removeItem(k); } catch (e) {} });
+        try { localStorage.removeItem('fatr.resolvedSuggestions.v1'); } catch (e) {}
+        location.reload();
+      });
     });
 
     // Bulutu da sil: sadece Firebase yöneticisi açıkken görünür.
@@ -4092,16 +4746,31 @@
       renderHistory();
     });
 
-    bindQuizSetup();
-    $('#btnNewQuiz').addEventListener('click', renderQuizSetup);
-    $('#btnFavQuiz').addEventListener('click', () => {
-      if (!favoriteEntries().length) {
-        toast('Önce favorilere kelime ekle');
-        return;
+    $('#btnSmartQuiz').addEventListener('click', startSmartQuiz);
+    $('#btnGeneralQuiz').addEventListener('click', startDictionaryQuiz);
+    $('#btnQuizBack').addEventListener('click', function () { switchTab('favorites'); });
+    $$('#favFilters .chip').forEach(function (b) {
+      b.addEventListener('click', function () {
+        favFilter = b.dataset.favFilter === 'learned' ? 'learned' : 'due';
+        renderFavorites();
+      });
+    });
+    $('#btnReminder').addEventListener('click', openReminderSheet);
+    $('#reminderEnabled').addEventListener('change', function (e) {
+      setReminderEnabled(!!e.target.checked);
+    });
+    $('#reminderTime').addEventListener('change', function () {
+      const value = String($('#reminderTime').value || '20:00');
+      const parts = value.split(':');
+      const h = Number(parts[0]);
+      const m = Number(parts[1]);
+      if (isFinite(h) && h >= 0 && h <= 23 && isFinite(m) && m >= 0 && m <= 59) {
+        reminder.hour = Math.floor(h);
+        reminder.minute = Math.floor(m);
+        save(KEYS.reminder, reminder);
+        syncReminderUI();
+        scheduleReminder();
       }
-      quizSource = 'favorites';
-      renderQuizSetup();
-      switchTab('quiz');
     });
 
     if (window.matchMedia) {
@@ -4114,6 +4783,7 @@
   /* ============================== Başlat ============================== */
 
   bind();
+  bindReminderNotifications();
 
   // Android geri tuşunu Capacitor App eklentisiyle yakala.
   // Dinleyici kaydedildiğinde varsayılan "hemen çık" davranışı kapanır.
@@ -4121,6 +4791,9 @@
     const app = getAppPlugin();
     if (app && typeof app.addListener === 'function') {
       app.addListener('backButton', function () { handleBack(); }).catch(function () {});
+      app.addListener('appStateChange', function (state) {
+        if (state && state.isActive) handleReminderResume();
+      }).catch(function () {});
     }
   } catch (e) {}
 
@@ -4131,6 +4804,7 @@
   renderFavorites();
   renderHistory();
   renderReading();
+  if (reminder.enabled) scheduleReminder();
   const ver = $('#appVersionText'); if (ver) ver.textContent = 'v' + APP_VERSION;
   setTimeout(function () { checkForUpdate(false); }, 3500);
 
@@ -4155,6 +4829,7 @@
   window.addEventListener('online', function () { syncCloud(false); });
   document.addEventListener('visibilitychange', function () {
     if (document.hidden) return;
+    handleReminderResume();
     // Arka plandan donuste (dosya secici, uygulama degistirme) Firestore'un
     // yazma akisi olmus olabilir. Yerel uygulamada ag katmanini tazeleyip
     // sonra senkron yap; aksi halde sonraki yazmalar "onay bekliyor" kalir.
