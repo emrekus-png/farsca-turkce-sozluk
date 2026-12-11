@@ -1118,7 +1118,11 @@
   function refreshPool() {
     const next = buildPool();
     const sig = poolSignature(next);
-    if (sig === poolSig) return; // içerik aynı: öne çıkan kelimeler ve indeks korunur
+    if (sig === poolSig) {
+      // İçerik aynı olsa bile ana ekran listesi boş kalmamalı.
+      if (!featured.length && pool.length) refreshFeatured(false);
+      return; // içerik aynı: öne çıkan kelimeler ve indeks korunur
+    }
     poolSig = sig;
     pool = next;
     refreshFeatured(false);
@@ -1138,7 +1142,8 @@
     }
     // Liste içeriği değişmediyse okuma ekranını yeniden kurma (açık hikaye kapanmasın).
     if (changed || forceRender) {
-      renderReading();
+      // Okuma ekranındaki bir hata ana sözlük listesinin çizimini engellemesin.
+      try { renderReading(); } catch (e) { console.warn('renderReading failed:', e); }
     } else if (openStoryId && !STORIES.some(function (s) { return s.id === openStoryId; })) {
       openStoryId = null;
     }
@@ -1272,7 +1277,11 @@
 
   function search(raw) {
     const q = normFa(raw).trim();
-    if (!q) return { list: featured, similar: [] };
+    if (!q) {
+      // İlk açılışta arama boşken başlangıç listesi her zaman dolu olsun.
+      if (!featured.length && pool.length) refreshFeatured(false);
+      return { list: featured, similar: [] };
+    }
     const dir = settings.dir === 'auto' ? detectDir(raw) : settings.dir;
     const nq = dir === 'tr-fa' ? normTr(raw).trim() : q;
     const infs = dir === 'tr-fa' ? trInfinitiveCandidates(nq) : null;
@@ -2010,6 +2019,17 @@
     if (name === 'favorites') renderFavorites();
     if (name === 'history') renderHistory();
     if (name === 'reading') renderReading();
+  }
+
+  // Aktif sekmenin liste çizimini yap. Varsayılan sekme Sözlük'tür; ilk açılışta
+  // kullanıcı sekme değiştirmeden ana listeyi görmesi gerekir.
+  function renderActiveTab() {
+    const active = $('.tab.active');
+    const name = active ? active.dataset.tab : 'search';
+    if (name === 'search') renderResults();
+    else if (name === 'favorites') renderFavorites();
+    else if (name === 'history') renderHistory();
+    else if (name === 'reading') renderReading();
   }
 
   /* ============================== Quiz ============================== */
@@ -3362,10 +3382,11 @@
           cloudStories = stories;
           save('fatr.stories.v1', stories);
         }
-        refreshPool();
-        refreshStories();
+        try { refreshPool(); } catch (e) { console.warn('refreshPool failed during sync:', e); }
+        // Ana liste, hikâye çiziminden bağımsız olarak her zaman yenilensin.
         renderResults();
         renderFavorites();
+        try { refreshStories(); } catch (e) { console.warn('refreshStories failed during sync:', e); }
         if (cloudAuthed) renderCloudAdmin();
         if (force) toast('Senkron tamamlandı (' + (approvedCloud || []).length + ' kelime).');
         return true;
@@ -4851,8 +4872,8 @@
 
   /* ============================== Başlat ============================== */
 
-  bind();
-  bindReminderNotifications();
+  try { bind(); } catch (e) { console.warn('bind failed:', e); }
+  try { bindReminderNotifications(); } catch (e) { console.warn('bindReminderNotifications failed:', e); }
 
   // Android geri tuşunu Capacitor App eklentisiyle yakala.
   // Dinleyici kaydedildiğinde varsayılan "hemen çık" davranışı kapanır.
@@ -4866,13 +4887,16 @@
     }
   } catch (e) {}
 
-  applySettings();
-  applyAdmin();
-  refreshPool();
-  renderResults();
-  renderFavorites();
-  renderHistory();
-  renderReading();
+  try { applySettings(); } catch (e) { console.warn('applySettings failed:', e); }
+  try { applyAdmin(); } catch (e) { console.warn('applyAdmin failed:', e); }
+  try { refreshPool(); } catch (e) { console.warn('refreshPool failed:', e); }
+  // Varsayılan sekme Sözlük: gömülü sözlük + yerel önbellek hazır olduğu anda
+  // listeyi çiz; kullanıcının sekme değiştirmesini bekleme.
+  switchTab('search');
+  try { renderActiveTab(); } catch (e) { console.warn('initial render failed:', e); }
+  try { renderFavorites(); } catch (e) { console.warn('renderFavorites failed:', e); }
+  try { renderHistory(); } catch (e) { console.warn('renderHistory failed:', e); }
+  try { renderReading(); } catch (e) { console.warn('renderReading failed:', e); }
   if (reminder.enabled) scheduleReminder();
   const ver = $('#appVersionText'); if (ver) ver.textContent = 'v' + APP_VERSION;
   setTimeout(function () { checkForUpdate(false); }, 3500);
