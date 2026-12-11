@@ -34,7 +34,23 @@
     dir: 'auto',
   };
 
+  // Büyük sözlük önbelleği ve senkron kayıtları IndexedDB'de (FatrStore) tutulur;
+  // localStorage yalnızca küçük ayarlar için kullanılır.
+  function usesIdb(key) { return !!(window.FatrStore && FatrStore.isIdbKey(key)); }
+
   function load(key, fallback) {
+    if (usesIdb(key)) {
+      const value = FatrStore.get(key, undefined);
+      if (value !== undefined) return value;
+      // Açılışta IndexedDB henüz yüklenmediyse eski localStorage kopyasına bak.
+      if (!FatrStore.isReady()) {
+        try {
+          const raw = localStorage.getItem(key);
+          return raw ? JSON.parse(raw) : fallback;
+        } catch (e) { return fallback; }
+      }
+      return fallback;
+    }
     try {
       const raw = localStorage.getItem(key);
       return raw ? JSON.parse(raw) : fallback;
@@ -44,11 +60,23 @@
   }
 
   function save(key, value) {
+    if (usesIdb(key)) {
+      // Asenkron IDB yazması; hata olsa bile çağıran akış durmaz
+      // (özellikle toplu CSV içe aktarmasında bulut yazımı devam eder).
+      FatrStore.set(key, value);
+      return;
+    }
     try {
       localStorage.setItem(key, JSON.stringify(value));
     } catch (e) {
       toast('Depolama dolu olabilir');
     }
+  }
+
+  function removeLocal(key) {
+    if (usesIdb(key)) return FatrStore.remove(key);
+    try { localStorage.removeItem(key); } catch (e) {}
+    return Promise.resolve();
   }
 
   /* ================= Favori tekrar verisi (tamamen yerel) ================= */
@@ -758,7 +786,7 @@
   }
   function imperativePron(form) {
     const s = String(form || '');
-    return s && !/^(be|bi|ba|bâ)/i.test(s) ? 'be' + s : s;
+    return s && !/^(be|bi|ba|bâ|bo)/i.test(s) ? 'be' + s : s;
   }
 
   const IMP_POSSESSIVES = ['م', 'ت', 'ش', 'مان', 'تان', 'شان'];
@@ -856,8 +884,9 @@
     const posPron = 'mi';
 
     const faEnds = ['م', 'ی', '', 'یم', 'ید', 'ند'];
-    // آمدن gibi آ ile biten köklerde şimdiki zaman kökü "آی" olur; ا/و ile birlikte آ'yı da yakala.
-    const nowBase = /[\u0622\u0648\u0627]$/.test(s.now) ? s.now + '\u06CC' : s.now;
+    // آمدن gibi آ ile biten köklerde şimdiki zaman kökü "آی" olur; ا/آ ile biten köklerde araya ی girer.
+    // و ile biten köklerde (رو، شو، گو...) girmez: میروم، میشوم، میگویم.
+    const nowBase = /[\u0622\u0627]$/.test(s.now) ? s.now + '\u06CC' : s.now;
     const pNowBase = String(s.p1 || '').replace(/am$/, '');
     const pPastBase = String(s.p1Past || '').replace(/am$/, '');
 
@@ -1061,17 +1090,317 @@
     return null;
   }
 
+  /* ================= Farsça fiil mastar çözücü (lemmatizer) ================= */
+
+  // Yardımcı fiillerin geçmiş (ماضی) ve şimdiki (مضارع) gövdeleri.
+  // C_STEMS'te olmayan yaygın fiiller burada tamamlanır.
+  const EXTRA_VERB_STEMS = {
+    'زدن': ['زد', 'زن'],
+    'کشیدن': ['کشید', 'کش'],
+    'ساختن': ['ساخت', 'ساز'],
+    'افتادن': ['افتاد', 'افت'],
+    'انداختن': ['انداخت', 'انداز'],
+    'بردن': ['برد', 'بر'],
+    'ماندن': ['ماند', 'مان'],
+    'رسیدن': ['رسید', 'رس'],
+    'پوشیدن': ['پوشید', 'پوش'],
+    'خندیدن': ['خندید', 'خند'],
+    'گریستن': ['گریست', 'گری'],
+    'پریدن': ['پرید', 'پر'],
+    'جستن': ['جست', 'جو'],
+    'شکستن': ['شکست', 'شکن'],
+    'بخشیدن': ['بخشید', 'بخش'],
+    'سوزاندن': ['سوزاند', 'سوزان'],
+    'چرخیدن': ['چرخید', 'چرخ'],
+    'ترسیدن': ['ترسید', 'ترس'],
+    'خوابیدن': ['خوابید', 'خواب'],
+    'دویدن': ['دوید', 'دو'],
+    'نشستن': ['نشست', 'نشین'],
+    'ایستادن': ['ایستاد', 'ایست'],
+    'برگشتن': ['برگشت', 'برگرد'],
+    'شنیدن': ['شنید', 'شنو'],
+    'گفتن': ['گفت', 'گو'],
+    'خواندن': ['خواند', 'خوان'],
+    'نوشتن': ['نوشت', 'نویس'],
+    'فهمیدن': ['فهمید', 'فهم'],
+    'دانستن': ['دانست', 'دان'],
+    'خواستن': ['خواست', 'خواه'],
+    'پرسیدن': ['پرسید', 'پرس'],
+    'خریدن': ['خرید', 'خر'],
+    'فروختن': ['فروخت', 'فروش'],
+    'مردن': ['مرد', 'میر'],
+    'برداشتن': ['برداشت', 'بردار'],
+    'بازگشتن': ['بازگشت', 'بازگرد'],
+  };
+
+  // Mastar tablosunda gövdesi bulunmayan düzensiz/emir biçimleri.
+  const IRREG_VERB_FORMS = {
+    'است': 'بودن', 'هستم': 'بودن', 'هستی': 'بودن', 'هست': 'بودن',
+    'هستیم': 'بودن', 'هستید': 'بودن', 'هستند': 'بودن',
+    'نیستم': 'بودن', 'نیستی': 'بودن', 'نیست': 'بودن',
+    'نیستیم': 'بودن', 'نیستید': 'بودن', 'نیستند': 'بودن',
+  };
+
+  const FA_VERB_PREFIXES = ['نمی', 'می', 'بی', 'ب', 'ن'];
+  // Şahıs ekleri ve geçmiş zaman ortacı (زده، کرده) için uzun ek önce denenir.
+  const FA_VERB_SUFFIXES = ['ایم', 'اید', 'اند', 'یم', 'ید', 'ند', 'ام', 'ای', 'م', 'ی', 'د'];
+
+  let verbLemmaIndex = null;
+
+  function getVerbLemmaIndex() {
+    if (verbLemmaIndex) return verbLemmaIndex;
+    const rows = [];
+    const seen = new Set();
+    function add(inf, past, pres) {
+      const infKey = normFa(inf);
+      const pastKey = normFa(past);
+      const presKey = normFa(pres || '');
+      if (!infKey || !pastKey) return;
+      const key = infKey + '|' + pastKey + '|' + presKey;
+      if (seen.has(key)) return;
+      seen.add(key);
+      rows.push({ inf: infKey, past: pastKey, pres: presKey });
+    }
+    Object.keys(C_STEMS).forEach(function (inf) {
+      const s = C_STEMS[inf];
+      add(inf, s.past, s.now);
+    });
+    Object.keys(EXTRA_VERB_STEMS).forEach(function (inf) {
+      add(inf, EXTRA_VERB_STEMS[inf][0], EXTRA_VERB_STEMS[inf][1]);
+    });
+    const pastMap = new Map();
+    const presMap = new Map();
+    const infSet = new Set();
+    rows.forEach(function (r) {
+      infSet.add(r.inf);
+      if (r.past && !pastMap.has(r.past)) pastMap.set(r.past, r);
+      if (r.pres && !presMap.has(r.pres)) presMap.set(r.pres, r);
+    });
+    verbLemmaIndex = { pastMap: pastMap, presMap: presMap, infSet: infSet };
+    return verbLemmaIndex;
+  }
+
+  // Çekimli Farsça fiilden mastar adayı: می‌روم، زدم، گرفتم، خواهم رفت...
+  function faVerbLemma(raw) {
+    const idx = getVerbLemmaIndex();
+    const s = normFa(raw).replace(/\s+/g, '');
+    if (!s) return null;
+    if (idx.infSet.has(s)) return { infinitive: s, tense: 'inf', stem: s };
+
+    const bases = [{ text: s, prefix: '' }];
+    FA_VERB_PREFIXES.forEach(function (p) {
+      if (s.length > p.length && s.slice(0, p.length) === p) {
+        bases.push({ text: s.slice(p.length), prefix: p });
+      }
+    });
+    // Ön ek + mi: "برمی‌دارم" -> "بردارم" (بر + می + دارم)
+    ['بر', 'باز', 'فرو', 'ور', 'پس'].forEach(function (pv) {
+      if (s.length > pv.length + 2 && s.slice(0, pv.length) === pv) {
+        const rest = s.slice(pv.length);
+        ['نمی', 'می'].forEach(function (mi) {
+          const at = rest.indexOf(mi);
+          if (at >= 0) bases.push({ text: pv + rest.slice(0, at) + rest.slice(at + mi.length), prefix: pv });
+        });
+      }
+    });
+
+    const hits = [];
+    bases.forEach(function (b) {
+      const stems = new Set([b.text]);
+      FA_VERB_SUFFIXES.forEach(function (suf) {
+        if (b.text.length > suf.length + 1 && b.text.slice(-suf.length) === suf) {
+          stems.add(b.text.slice(0, -suf.length));
+        }
+      });
+      // Geçmiş zaman ortacı: زده -> زد، کرده -> کرد
+      if (b.text.length > 2 && b.text.slice(-1) === 'ه') stems.add(b.text.slice(0, -1));
+      stems.forEach(function (st) {
+        const past = idx.pastMap.get(st);
+        if (past) hits.push({ infinitive: past.inf, tense: 'past', stem: st, prefix: b.prefix });
+        const pres = idx.presMap.get(st);
+        if (pres) hits.push({ infinitive: pres.inf, tense: 'pres', stem: st, prefix: b.prefix });
+      });
+    });
+
+    if (!hits.length) {
+      const irr = IRREG_VERB_FORMS[s];
+      return irr ? { infinitive: irr, tense: 'imp', stem: '' } : null;
+    }
+    // En uzun kök eşleşmesi en güvenilir olanıdır (ekler daha az soyulmuş).
+    hits.sort(function (a, b) { return b.stem.length - a.stem.length; });
+    return hits[0];
+  }
+
+  const STORY_VERB_PREFIXES = new Set(['می', 'نمی', 'بی', 'ب', 'ن']);
+  const STORY_FUTURE_AUX = new Set(['خواهم', 'خواهی', 'خواهد', 'خواهیم', 'خواهید', 'خواهند',
+    'نخواهم', 'نخواهی', 'نخواهد', 'نخواهیم', 'نخواهید', 'نخواهند']);
+
+  function isStoryVerbPrefix(raw) { return STORY_VERB_PREFIXES.has(normFa(raw)); }
+  function isStoryFutureAux(raw) { return STORY_FUTURE_AUX.has(normFa(raw)); }
+
+  function lemmaOnlyHit(lemma, form) {
+    return {
+      entry: { id: 'lemma::' + lemma.infinitive, fa: lemma.infinitive, tr: '', pron: '' },
+      inflected: true, lemma: lemma.infinitive, tense: lemma.tense,
+      form: form, missingInfinitive: true,
+    };
+  }
+
+  // Birleşik mastarı (isim + yardımcı fiil mastarı) ana sözlükte arar.
+  function lookupCompoundInfinitive(noun, inf) {
+    const n = String(noun || '').trim().replace(/\s+/g, ' ');
+    const i = String(inf || '').trim();
+    if (!n || !i) return null;
+    const infKey = normFa(i);
+    const forms = [n + ' ' + i, n + i];
+    for (let f = 0; f < forms.length; f++) {
+      const hit = lookupFaCore(forms[f]);
+      if (!hit || !hit.entry) continue;
+      const entryFa = normFa(hit.entry.fa || '');
+      if (isVerb(hit.entry) || entryFa.slice(-infKey.length) === infKey) return hit;
+    }
+    return null;
+  }
+
+  // Önek + fiil grubunu (می روم / نمی دانم / خواهم رفت) tek fiil gibi çözer.
+  function lookupVerbGroup(parts) {
+    const merged = parts.join(' ');
+    const direct = lookupFaCore(merged);
+    if (direct && direct.entry) {
+      return Object.assign({}, direct, { inflected: true, form: merged });
+    }
+    const lemma = faVerbLemma(parts[parts.length - 1]);
+    if (!lemma) return null;
+    const infHit = lookupFaCore(lemma.infinitive);
+    if (infHit) {
+      return Object.assign({}, infHit, {
+        inflected: true, lemma: infHit.entry.fa || lemma.infinitive, tense: lemma.tense, form: merged,
+      });
+    }
+    return lemmaOnlyHit(lemma, merged);
+  }
+
+  // Tıklanan indeksi içeren 2'li/3'lü kelime penceresi bir fiil öbeği oluşturuyor mu?
+  // ZWNJ (نیم‌فاصله) normal boşluk gibi davranır: "حرف‌زدیم" = "حرف زدیم".
+  function expandStoryToken(raw) {
+    return String(raw || '').split('\u200C').map(function (x) { return x.trim(); }).filter(Boolean);
+  }
+
+  function tryStoryWindow(raws, start, len) {
+    const rawParts = raws.slice(start, start + len);
+    if (!rawParts.length) return null;
+    if (len === 1) {
+      const direct = lookupFaWord(rawParts[0]);
+      if (direct) return direct;
+      const expanded = expandStoryToken(rawParts[0]);
+      if (expanded.length > 1) return tryStoryParts(expanded);
+      return null;
+    }
+    const parts = [];
+    rawParts.forEach(function (r) {
+      expandStoryToken(r).forEach(function (p) { parts.push(p); });
+    });
+    return tryStoryParts(parts);
+  }
+
+  function tryStoryParts(parts) {
+    if (!parts.length) return null;
+    const last = parts[parts.length - 1];
+
+    if (parts.length === 1) return lookupFaWord(last);
+
+    const verb = faVerbLemma(last);
+    if (!verb) return null;
+
+    // Sondaki fiilden önceki önek zinciri: زنگ می زدم -> prefix=[می], noun=[زنگ]
+    let p = parts.length - 2;
+    while (p >= 0 && isStoryVerbPrefix(parts[p])) p--;
+    const prefixParts = parts.slice(p + 1, parts.length - 1);
+    const nounParts = parts.slice(0, p + 1);
+
+    // Gelecek zaman: خواهم رفت / نخواهد رفت
+    if (!prefixParts.length && nounParts.length === 1 && isStoryFutureAux(nounParts[0])) {
+      const hit = lookupVerbGroup([nounParts[0], last]);
+      if (hit) return Object.assign({}, hit, { future: true });
+    }
+
+    // Yalnızca önek + fiil: می روم / نمی دانم / بزنم
+    if (!nounParts.length && prefixParts.length) {
+      const hit = lookupVerbGroup(parts);
+      if (hit) return hit;
+    }
+
+    // İsim + çekimli yardımcı fiil: زنگ زدم / تصمیم گرفتم / انجام داد
+    if (nounParts.length) {
+      const noun = nounParts.join(' ');
+      const compound = lookupCompoundInfinitive(noun, verb.infinitive);
+      if (compound) {
+        return Object.assign({}, compound, {
+          inflected: true, compound: true, noun: noun,
+          lemma: verb.infinitive, form: parts.join(' '),
+        });
+      }
+      // Tam grup çekimli halde sözlükte varsa (ör. bileşik fiil çekimi) onu kullan.
+      const groupHit = lookupFaCore(parts.join(' '));
+      if (groupHit && groupHit.entry) {
+        return Object.assign({}, groupHit, {
+          inflected: true, compound: true, noun: noun,
+          lemma: verb.infinitive, form: parts.join(' '),
+        });
+      }
+    }
+    return null;
+  }
+
+  function resolveStoryGroup(raws, idx) {
+    const n = raws.length;
+    // Önce 3'lü, sonra 2'li, en son tek kelime.
+    for (let len = Math.min(3, n); len >= 1; len--) {
+      const first = Math.max(0, idx - len + 1);
+      const last = Math.min(idx, n - len);
+      for (let start = first; start <= last; start++) {
+        const hit = tryStoryWindow(raws, start, len);
+        if (hit) {
+          const indices = [];
+          for (let k = start; k < start + len; k++) indices.push(k);
+          return { hit: hit, indices: indices };
+        }
+      }
+    }
+    return null;
+  }
+
   function lookupFaWord(raw) {
     const direct = lookupFaCore(raw);
-    if (direct) return direct;
+    if (direct) {
+      if (direct.inflected && direct.entry && isVerb(direct.entry)) {
+        return Object.assign({}, direct, { lemma: direct.entry.fa });
+      }
+      return direct;
+    }
     const text = String(raw || '').trim();
+    const lemma = faVerbLemma(text);
+    // Mastar sözlükte varsa çekimli form yerine doğrudan mastar kartını göster.
+    if (lemma) {
+      const infHit = lookupFaCore(lemma.infinitive);
+      if (infHit) {
+        return Object.assign({}, infHit, {
+          inflected: true, lemma: infHit.entry.fa || lemma.infinitive, tense: lemma.tense, form: raw,
+        });
+      }
+    }
     for (const suf of FA_SUFFIXES) {
       if (!text.endsWith(suf)) continue;
       const stem = text.slice(0, -suf.length).trim();
       if (normFa(stem).length < 3) continue;
       const hit = lookupFaCore(stem);
-      if (hit) return Object.assign({}, hit, { suffix: suf, base: stem, form: raw });
+      if (hit) {
+        return Object.assign({}, hit, {
+          suffix: suf, base: stem, form: raw, lemma: lemma ? lemma.infinitive : '',
+        });
+      }
     }
+    if (lemma) return lemmaOnlyHit(lemma, raw);
     return null;
   }
 
@@ -1659,8 +1988,35 @@
     setTimeout(() => { const tr = $('#newTr'); if (tr) tr.focus(); }, 60);
   }
 
-  function openStoryPopover(tokenEl, hit) {
+  function storyGroupKey(hit, indices) {
+    const id = (hit && hit.entry && hit.entry.id) || '';
+    return indices.join(',') + '::' + id;
+  }
+
+  function onStoryTokenClick(wordEls, idx) {
+    const raws = wordEls.map(function (n) { return n.dataset.raw || n.textContent; });
+    const resolved = resolveStoryGroup(raws, idx);
+    const hit = resolved ? resolved.hit : null;
+    const indices = resolved ? resolved.indices : [idx];
+    const key = hit ? storyGroupKey(hit, indices) : 'miss::' + normFa(raws[idx]);
+    // Aynı gruba tekrar dokunmak kartı kapatır.
+    if (storyPopoverEntryId === key && wordEls[idx].classList.contains('active')) {
+      closeStoryPopover();
+      return;
+    }
     closeStoryPopover();
+    if (hit) {
+      openStoryPopover(wordEls, indices, hit);
+    } else {
+      const missId = 'miss::' + normFa(raws[idx]);
+      openStoryPopover(wordEls, [idx], {
+        missing: true, fa: raws[idx],
+        entry: { id: missId, fa: raws[idx], tr: '', pron: '' },
+      });
+    }
+  }
+
+  function openStoryPopover(wordEls, indices, hit) {
     const entry = hit.entry || hit;
     const missing = !!hit.missing || !entry.tr;
     const inflected = !!hit.inflected;
@@ -1674,12 +2030,17 @@
     const fa = el('div', 'story-word-fa', entry.fa || hit.fa || '');
     fa.setAttribute('dir', 'rtl');
     faWrap.appendChild(fa);
-    if (hit.suffix) faWrap.appendChild(el('div', 'story-word-note', 'Ekli form · ' + hit.base + ' (-' + hit.suffix + ')'));
-    else if (inflected) faWrap.appendChild(el('div', 'story-word-note', 'Çekimli form · mastar anlamı'));
+    if (hit.compound) {
+      faWrap.appendChild(el('div', 'story-word-note', 'Birleşik fiil · mastar: ' + (entry.fa || hit.lemma)));
+    } else if (hit.suffix) {
+      faWrap.appendChild(el('div', 'story-word-note', 'Ekli form · ' + hit.base + ' (-' + hit.suffix + ')'));
+    } else if (inflected) {
+      faWrap.appendChild(el('div', 'story-word-note', hit.lemma ? 'Çekimli form · mastar: ' + hit.lemma : 'Çekimli form · mastar anlamı'));
+    }
     head.appendChild(faWrap);
 
     if (!missing) {
-      const fav = el('button', 'mini-btn fav-btn story-word-fav' + (favorites.includes(entry.id) ? ' active' : ''), favorites.includes(entry.id) ? '★ Favoride' : '☆ Favorilere ekle');
+      const fav = el('button', 'mini-btn fav-btn story-word-fav' + (favorites.includes(entry.id) ? ' active' : ''), favorites.includes(entry.id) ? '★ Favorilerde' : '☆ Favoriye ekle');
       fav.type = 'button';
       fav.title = favorites.includes(entry.id) ? 'Favoriden çıkar' : 'Favoriye ekle';
       fav.addEventListener('click', function (ev) {
@@ -1687,7 +2048,7 @@
         toggleFav(entry.id);
         const on = favorites.includes(entry.id);
         fav.classList.toggle('active', on);
-        fav.textContent = on ? '★ Favoride' : '☆ Favorilere ekle';
+        fav.textContent = on ? '★ Favorilerde' : '☆ Favoriye ekle';
         fav.title = on ? 'Favoriden çıkar' : 'Favoriye ekle';
       });
       head.appendChild(fav);
@@ -1695,7 +2056,7 @@
     body.appendChild(head);
 
     if (missing) {
-      body.appendChild(el('div', 'story-word-missing', 'Bu kelime henüz sözlükte yok.'));
+      body.appendChild(el('div', 'story-word-missing', hit.lemma ? 'Mastar sözlükte yok: ' + hit.lemma : 'Bu kelime henüz sözlükte yok.'));
       const actions = el('div', 'story-word-actions');
       const addBtn = el('button', 'primary-btn', 'Kelime öner / ekle');
       addBtn.type = 'button';
@@ -1708,6 +2069,14 @@
     } else {
       if (entry.pron) body.appendChild(el('div', 'story-word-pron', entry.pron));
       body.appendChild(el('div', 'story-word-tr', entry.tr));
+      if (entry.exFa) {
+        const ex = el('div', 'example');
+        const exFa = el('div', 'ex-fa', entry.exFa);
+        exFa.setAttribute('dir', 'rtl');
+        ex.appendChild(exFa);
+        if (entry.exTr) ex.appendChild(el('div', 'ex-tr', entry.exTr));
+        body.appendChild(ex);
+      }
       if (verb) {
         const actions = el('div', 'story-word-actions');
         const openBtn = el('button', 'ghost-btn', 'Sözlükte aç');
@@ -1722,15 +2091,17 @@
       }
     }
 
-    if (tokenEl && tokenEl.classList) tokenEl.classList.add('active');
+    wordEls.forEach(function (n) { n.classList.remove('active'); });
+    indices.forEach(function (k) { if (wordEls[k]) wordEls[k].classList.add('active'); });
     storyPopover = null;
-    storyPopoverEntryId = (entry && entry.id) || ('miss::' + normFa(entry.fa || hit.fa || ''));
+    storyPopoverEntryId = storyGroupKey(hit, indices);
     openSheet('storyWordSheet');
   }
 
-  function renderStoryFa(text, sentenceEl) {
+  function renderStoryFa(text) {
     const frag = document.createDocumentFragment();
     const src = String(text || '');
+    const wordEls = [];
     let last = 0;
     let m;
     FA_TOKEN_RE.lastIndex = 0;
@@ -1738,42 +2109,22 @@
       if (m.index > last) frag.appendChild(document.createTextNode(src.slice(last, m.index)));
       const raw = m[0];
       const hit = lookupFaWord(raw);
-      if (hit) {
-        const cls = 'story-token'
-          + (hit.inflected ? ' inflected' : '')
-          + (hit.suffix ? ' suffixed' : '');
-        const btn = el('button', cls, raw);
-        btn.type = 'button';
-        btn.setAttribute('dir', 'rtl');
-        btn.dataset.wordId = hit.entry.id;
-        btn.addEventListener('click', function (ev) {
-          ev.preventDefault();
-          ev.stopPropagation();
-          // Kelimeye dokununca cümle değişmez, hikaye kapanmaz; sözlük kartı açılır.
-          if (storyPopover && storyPopoverEntryId === hit.entry.id && btn.classList.contains('active')) {
-            closeStoryPopover();
-            return;
-          }
-          openStoryPopover(btn, hit);
-        });
-        frag.appendChild(btn);
-      } else {
-        // Sözlükte bulunmayan kelime de tıklanabilir (öneri/ekleme akışı).
-        const miss = el('button', 'story-token missing', raw);
-        miss.type = 'button';
-        miss.setAttribute('dir', 'rtl');
-        miss.addEventListener('click', function (ev) {
-          ev.preventDefault();
-          ev.stopPropagation();
-          const missId = 'miss::' + normFa(raw);
-          if (storyPopover && storyPopoverEntryId === missId && miss.classList.contains('active')) {
-            closeStoryPopover();
-            return;
-          }
-          openStoryPopover(miss, { missing: true, fa: raw, entry: { id: missId, fa: raw, tr: '', pron: '' } });
-        });
-        frag.appendChild(miss);
-      }
+      const cls = 'story-token'
+        + (hit ? (hit.inflected ? ' inflected' : '') + (hit.suffix ? ' suffixed' : '') : ' missing');
+      const btn = el('button', cls, raw);
+      btn.type = 'button';
+      btn.setAttribute('dir', 'rtl');
+      btn.dataset.raw = raw;
+      if (hit && hit.entry) btn.dataset.wordId = hit.entry.id;
+      const idx = wordEls.length;
+      wordEls.push(btn);
+      btn.addEventListener('click', function (ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        // Kelimeye dokununca cümle değişmez, hikaye kapanmaz; sözlük kartı açılır.
+        onStoryTokenClick(wordEls, idx);
+      });
+      frag.appendChild(btn);
       last = m.index + raw.length;
     }
     if (last < src.length) frag.appendChild(document.createTextNode(src.slice(last)));
@@ -4262,33 +4613,42 @@
       Promise.resolve().then(function () {
         return AppCloud.upsertApproved(plain, function (done, total) {
           // Her başarılı batch sonrası yerel önbelleğe de merge et (silinmez/ezilmez).
-          const upto = Math.min(total, Math.max(done, 0));
-          const byId = new Map(approvedCloud.map(function (w) { return [w.docId || w.id, w]; }));
-          for (let i = 0; i < upto; i++) {
-            const x = plain[i];
-            const id = (x.fa + '::' + x.tr);
-            const doc = docIdLocal(x.fa, x.tr);
-            byId.set(doc, Object.assign({}, x, { id: doc, docId: doc, wordId: id }));
+          // Yerel yazma hatası bulut yazımını asla durdurmaz.
+          try {
+            const upto = Math.min(total, Math.max(done, 0));
+            const byId = new Map(approvedCloud.map(function (w) { return [w.docId || w.id, w]; }));
+            for (let i = 0; i < upto; i++) {
+              const x = plain[i];
+              const id = (x.fa + '::' + x.tr);
+              const doc = docIdLocal(x.fa, x.tr);
+              byId.set(doc, Object.assign({}, x, { id: doc, docId: doc, wordId: id }));
+            }
+            approvedCloud = Array.from(byId.values());
+            save(KEYS.cloud, approvedCloud);
+            refreshPool(); renderResults(); renderFavorites();
+          } catch (e) {
+            console.warn('Yerel önbellek güncellenemedi (bulut yazımı devam ediyor):', e);
           }
-          approvedCloud = Array.from(byId.values());
-          save(KEYS.cloud, approvedCloud);
-          refreshPool(); renderResults(); renderFavorites();
           lastProgress = 'Buluta yazılıyor… ' + done + '/' + total + ' kelime';
           lastChange = Date.now();
           showProgress();
         });
       }).then(function (res) {
-        // Son durum: tüm listeyi yerel önbelleğe işle.
-        const ids = (res && res.ids) || [];
-        const byId = new Map(approvedCloud.map(function (w) { return [w.docId || w.id, w]; }));
-        plain.forEach(function (x, i) {
-          const meta = ids[i] || {};
-          const id = meta.id || docIdLocal(x.fa, x.tr);
-          byId.set(id, Object.assign({}, x, { id: id, docId: id, wordId: meta.wordId || (x.fa + '::' + x.tr) }));
-        });
-        approvedCloud = Array.from(byId.values());
-        save(KEYS.cloud, approvedCloud);
-        refreshPool(); renderResults(); renderFavorites();
+        // Son durum: tüm listeyi yerel önbelleğe işle. Yerel hata bulut sonucunu bozmaz.
+        try {
+          const ids = (res && res.ids) || [];
+          const byId = new Map(approvedCloud.map(function (w) { return [w.docId || w.id, w]; }));
+          plain.forEach(function (x, i) {
+            const meta = ids[i] || {};
+            const id = meta.id || docIdLocal(x.fa, x.tr);
+            byId.set(id, Object.assign({}, x, { id: id, docId: id, wordId: meta.wordId || (x.fa + '::' + x.tr) }));
+          });
+          approvedCloud = Array.from(byId.values());
+          save(KEYS.cloud, approvedCloud);
+          refreshPool(); renderResults(); renderFavorites();
+        } catch (e) {
+          console.warn('Yerel önbellek güncellenemedi (bulut yazımı tamamlandı):', e);
+        }
         finish();
         $('#importMsg').textContent = plain.length + ' kelime buluta eklendi' + dupMsg + skipped + '.';
         closeSheet('importSheet');
@@ -4601,10 +4961,10 @@
     $('#btnResetData').addEventListener('click', () => {
       if (!confirm('Favoriler, geçmiş, eklediğin kelimeler ve ayarlar silinecek. Emin misin?')) return;
       cancelReminderNotifications(true).then(function () {
-        Object.values(KEYS).forEach((k) => { try { localStorage.removeItem(k); } catch (e) {} });
-        try { localStorage.removeItem('fatr.resolvedSuggestions.v1'); } catch (e) {}
-        location.reload();
-      });
+        const clears = Object.values(KEYS).map(function (k) { return removeLocal(k); });
+        clears.push(removeLocal('fatr.resolvedSuggestions.v1'));
+        return Promise.all(clears);
+      }).then(function () { location.reload(); });
     });
 
     // Bulutu da sil: sadece Firebase yöneticisi açıkken görünür.
@@ -4631,11 +4991,12 @@
         btn.textContent = 'Bulut siliniyor…';
         return AppCloud.clearAllCloud();
       }).then(function (res) {
-        Object.values(KEYS).forEach(function (k) { try { localStorage.removeItem(k); } catch (e) {} });
-        try { localStorage.removeItem('fatr.hiddenSeeds.v1'); } catch (e) {}
-        try { localStorage.removeItem('fatr.resolvedSuggestions.v1'); } catch (e) {}
-        try { localStorage.removeItem('fatr.rev.v1'); } catch (e) {}
-        ['fatr.words.syncAt.v1','fatr.stories.syncAt.v1','fatr.bootstrap.v1','fatr.tombstones.v1','fatr.storiesRev.v1'].forEach(function (k) { try { localStorage.removeItem(k); } catch (e) {} });
+        const clears = Object.values(KEYS).map(function (k) { return removeLocal(k); });
+        ['fatr.hiddenSeeds.v1', 'fatr.resolvedSuggestions.v1', 'fatr.rev.v1',
+          'fatr.words.syncAt.v1', 'fatr.stories.syncAt.v1', 'fatr.bootstrap.v1',
+          'fatr.tombstones.v1', 'fatr.storiesRev.v1'].forEach(function (k) { clears.push(removeLocal(k)); });
+        return Promise.all(clears).then(function () { return res; });
+      }).then(function (res) {
         toast('Bulut temizlendi: ' + res.words + ' onaylı, ' + res.pending + ' bekleyen kayıt silindi');
         setTimeout(function () { location.reload(); }, 700);
       }).catch(function (err) {
@@ -4900,6 +5261,21 @@
   if (reminder.enabled) scheduleReminder();
   const ver = $('#appVersionText'); if (ver) ver.textContent = 'v' + APP_VERSION;
   setTimeout(function () { checkForUpdate(false); }, 3500);
+
+  // IndexedDB önbelleği açılışta asenkron yüklenir; hazır olunca listeyi tazele.
+  // (Android WebView'de localStorage kotası dolduğu için büyük önbellek burada.)
+  if (window.FatrStore) {
+    FatrStore.onError(function () { toast('Yerel önbellek yazılamadı; bulut kaydı etkilenmedi'); });
+    FatrStore.ready().then(function () {
+      try {
+        approvedCloud = load(KEYS.cloud, approvedCloud);
+        refreshPool();
+        renderResults();
+        renderFavorites();
+        if (cloudAuthed) renderCloudAdmin();
+      } catch (e) { console.warn('IndexedDB önbelleği uygulanamadı:', e); }
+    });
+  }
 
   // Firebase başlatılınca onaylı kelimeleri çek, bekleyen kuyruğu gönder.
   // Kayıtlı yönetici oturumu varsa PIN sormadan yönetici modunu geri yükle.

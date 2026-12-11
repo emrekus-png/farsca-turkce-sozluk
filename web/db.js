@@ -33,7 +33,23 @@
   let user = null;
   let admin = false;
 
+  // Büyük yerel önbellek ve senkron kayıtları IndexedDB'de tutulur;
+  // küçük ayarlar localStorage'da kalır (FatrStore, idb-store.js).
+  function usesIdb(key) { return !!(window.FatrStore && FatrStore.isIdbKey(key)); }
+
   function load(key, fallback) {
+    if (usesIdb(key)) {
+      const value = FatrStore.get(key, undefined);
+      if (value !== undefined) return value;
+      // Açılışta IndexedDB henüz yüklenmediyse eski localStorage kopyasına bak.
+      if (!FatrStore.isReady()) {
+        try {
+          const raw = localStorage.getItem(key);
+          return raw ? JSON.parse(raw) : fallback;
+        } catch (e) { return fallback; }
+      }
+      return fallback;
+    }
     try {
       const raw = localStorage.getItem(key);
       return raw ? JSON.parse(raw) : fallback;
@@ -43,6 +59,11 @@
   }
 
   function save(key, value) {
+    if (usesIdb(key)) {
+      // Asenkron IDB yazması; hata olsa bile akışı durdurmaz.
+      FatrStore.set(key, value);
+      return;
+    }
     try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) {}
   }
 
@@ -150,35 +171,40 @@
   }
 
   function init() {
-    if (!CFG || !window.firebase || !firebase.apps) return Promise.resolve(false);
-    try {
-      const app = firebase.apps.length ? firebase.app() : firebase.initializeApp(CFG);
-      auth = app.auth();
-      store = app.firestore();
-      // Android WebView'de Firestore'un uzun ömürlü akışı, uygulama arka plana
-      // geçip dönünce (ör. dosya seçici) veya ağ değişince sessizce ölebiliyor.
-      // Bu durumda yazmalar sunucuya ulaşsa bile yazma onayı istemciye hiç
-      // dönmüyor ve "Buluta yazılıyor…" ekranı takılı kalıyor. Uzun yoklama
-      // her isteği ayrı HTTP çağrısıyla yaptığı için bu ortamda güvenilir.
-      // Cihaz tespitine güvenmek yerine her yerde açıyoruz: bu sözlük için
-      // hız farkı önemsiz, kazanç ise bağlantı kopmalarına dayanıklılık.
+    // Yerel önbellek IndexedDB'den yüklenmeden senkron başlamasın; aksi hâlde
+    // ilk pull boş önbellekle çalışıp gereksiz tam okuma yapabilir.
+    const storageReady = (window.FatrStore && FatrStore.ready) ? FatrStore.ready() : Promise.resolve();
+    return storageReady.then(function () {
+      if (!CFG || !window.firebase || !firebase.apps) return false;
       try {
-        store.settings({ experimentalForceLongPolling: true, merge: true });
-      } catch (e) { /* eski SDK sürümü desteklemiyorsa yok say */ }
-      // Kalıcı yerel önbellek: kota ve çevrimdışı kullanım için.
-      try {
-        var p = store.enablePersistence({ synchronizeTabs: false });
-        if (p && typeof p.catch === 'function') p.catch(function () {});
-      } catch (e) { /* desteklenmiyor/çoklu sekme: yok say */ }
-      ready = true;
-      auth.onAuthStateChanged(function (u) {
-        user = u || null;
-        if (!u) admin = false;
-      });
-      return Promise.resolve(true);
-    } catch (e) {
-      return Promise.resolve(false);
-    }
+        const app = firebase.apps.length ? firebase.app() : firebase.initializeApp(CFG);
+        auth = app.auth();
+        store = app.firestore();
+        // Android WebView'de Firestore'un uzun ömürlü akışı, uygulama arka plana
+        // geçip dönünce (ör. dosya seçici) veya ağ değişince sessizce ölebiliyor.
+        // Bu durumda yazmalar sunucuya ulaşsa bile yazma onayı istemciye hiç
+        // dönmüyor ve "Buluta yazılıyor…" ekranı takılı kalıyor. Uzun yoklama
+        // her isteği ayrı HTTP çağrısıyla yaptığı için bu ortamda güvenilir.
+        // Cihaz tespitine güvenmek yerine her yerde açıyoruz: bu sözlük için
+        // hız farkı önemsiz, kazanç ise bağlantı kopmalarına dayanıklılık.
+        try {
+          store.settings({ experimentalForceLongPolling: true, merge: true });
+        } catch (e) { /* eski SDK sürümü desteklemiyorsa yok say */ }
+        // Kalıcı yerel önbellek: kota ve çevrimdışı kullanım için.
+        try {
+          var p = store.enablePersistence({ synchronizeTabs: false });
+          if (p && typeof p.catch === 'function') p.catch(function () {});
+        } catch (e) { /* desteklenmiyor/çoklu sekme: yok say */ }
+        ready = true;
+        auth.onAuthStateChanged(function (u) {
+          user = u || null;
+          if (!u) admin = false;
+        });
+        return true;
+      } catch (e) {
+        return false;
+      }
+    });
   }
 
   // Takılmış Firestore bağlantısını tazele (ağ katmanını kapat-aç).

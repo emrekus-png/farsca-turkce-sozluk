@@ -677,12 +677,24 @@ main { flex: 1; padding: 0 16px 16px; }
 
 /* Hikaye kelime alt kartı (sözlük popover) */
 .story-word-panel { max-width: 560px; }
-.story-word-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
-.story-word-fa-wrap { min-width: 0; }
+#storyWordBody { min-width: 0; overflow-x: hidden; }
+.story-word-head {
+  display: flex; align-items: flex-start; justify-content: space-between;
+  gap: 10px; margin-bottom: 10px; min-width: 0; flex-wrap: wrap;
+}
+.story-word-fa-wrap { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }
 .story-word-fa { font-family: "Noto Naskh Arabic","Amiri",serif; font-size: 1.7rem; line-height: 1.4; direction: rtl; font-weight: 700; }
 .story-word-note { color: var(--muted); font-size: .75rem; margin-top: 4px; font-style: italic; }
 .story-word-pron { color: var(--muted); font-size: .9rem; margin-bottom: 6px; }
-.story-word-tr { font-size: 1rem; font-weight: 700; line-height: 1.5; }
+.story-word-tr { font-size: 1rem; font-weight: 700; line-height: 1.5; overflow-wrap: anywhere; }
 .story-word-missing { color: var(--muted); font-size: .9rem; line-height: 1.5; font-style: italic; }
 .story-word-actions { margin-top: 12px; display: flex; gap: 8px; flex-wrap: wrap; }
-.story-word-fav { flex-shrink: 0; }
+.story-word-fav {
+  flex: 0 0 auto;
+  width: auto; height: auto; min-height: 34px;
+  padding: 7px 12px;
+  margin-left: auto;
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  font-size: .8rem; font-weight: 700; line-height: 1;
+  white-space: nowrap; max-width: 100%;
+}

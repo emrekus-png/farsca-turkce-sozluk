@@ -235,9 +235,9 @@
                                "p1":  "ravam",
                                "p1Past":  "raftam",
                                "pImp":  "boro",
-                               "pImpPl":  "boroid",
+                               "pImpPl":  "baravid",
                                "pCImp":  "boro",
-                               "pCImpPl":  "boroid"
+                               "pCImpPl":  "baravid"
                            },
                   "آمدن":  {
                                "past":  "آمد",
@@ -290,6 +290,22 @@
                                "p1Past":  "poxtam",
                                "pImp":  "bapaz",
                                "pImpPl":  "bapazid"
+                            },
+                   "گداختن":  {
+                                  "past":  "گداخت",
+                                  "now":  "گداز",
+                                  "imp":  "بگداز",
+                                  "impPl":  "بگدازید",
+                                  "cImp":  "گداز",
+                                  "cImpPl":  "گدازید",
+                                  "pPast":  "godâxt",
+                                  "pNow":  "godâz",
+                                  "p1":  "godâzam",
+                                  "p1Past":  "godâxtam",
+                                  "pImp":  "begodâz",
+                                  "pImpPl":  "begodâzid",
+                                  "pCImp":  "godâz",
+                                  "pCImpPl":  "godâzid"
                            },
                   "ترسیدن":  {
                                  "past":  "ترسید",
@@ -389,7 +405,7 @@
                             },
                   "گفتن":  {
                                "past":  "گفت",
-                               "now":  "گو",
+                               "now":  "گوی",
                                "imp":  "بگو",
                                "impPl":  "بگویید",
                                "pPast":  "goft",
