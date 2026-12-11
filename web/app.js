@@ -115,6 +115,7 @@
   let STORIES = mergeStories(cloudStories, BUNDLED_STORIES);
   let storyLevel = 'zor';
   let editingStoryId = null;
+  let storyShowTr = load('fatr.storyShowTr.v1', true) !== false;
 
   const $ = (sel, root) => (root || document).querySelector(sel);
   const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
@@ -1344,49 +1345,94 @@
 
   function closeStoryPopover() {
     if (storyPopover) { storyPopover.remove(); storyPopover = null; }
+    const sheet = $('#storyWordSheet');
+    if (sheet && !sheet.hidden) closeSheet('storyWordSheet');
     storyPopoverEntryId = null;
     $$('.story-token.active').forEach(function (n) { n.classList.remove('active'); });
+  }
+
+  function openMissingWordPrompt(fa) {
+    const raw = String(fa || '').trim();
+    if (!raw) return;
+    closeStoryPopover();
+    // Mevcut önerme/ekleme formuna yönlendir (kullanıcı düzenleyip gönderebilir)
+    resetAddSheet();
+    const intro = $('#addSheetIntro');
+    if (intro) intro.innerHTML = 'Bu kelime yerel sözlükte bulunamadı. İsterseniz aşağıdan hızlıca öneri/ekleme formunu doldurabilirsiniz.';
+    $('#addSheet .sheet-head h2').textContent = 'Kelime öner / ekle';
+    $('#newFa').value = raw;
+    $('#addOneMsg').textContent = 'Kelime sözlükte yok: "' + raw + '"';
+    openSheet('addSheet');
+    setTimeout(() => { const tr = $('#newTr'); if (tr) tr.focus(); }, 60);
   }
 
   function openStoryPopover(tokenEl, hit) {
     closeStoryPopover();
     const entry = hit.entry || hit;
+    const missing = !!hit.missing || !entry.tr;
     const inflected = !!hit.inflected;
-    const verb = isVerb(entry);
-    const pop = el('div', 'story-pop');
-    const top = el('div', 'story-pop-top');
-    const fa = el(verb ? 'button' : 'span', 'story-pop-fa' + (verb ? ' story-pop-lemma' : ''), entry.fa);
+    const verb = !missing && isVerb(entry);
+    const body = $('#storyWordBody');
+    if (!body) return;
+    body.innerHTML = '';
+
+    const head = el('div', 'story-word-head');
+    const faWrap = el('div', 'story-word-fa-wrap');
+    const fa = el('div', 'story-word-fa', entry.fa || hit.fa || '');
     fa.setAttribute('dir', 'rtl');
-    if (verb) {
-      fa.type = 'button';
-      fa.title = 'Sözlükte mastarı aç';
-      fa.setAttribute('aria-label', 'Sözlükte mastarı aç: ' + entry.fa);
-      fa.addEventListener('click', function (ev) {
+    faWrap.appendChild(fa);
+    if (hit.suffix) faWrap.appendChild(el('div', 'story-word-note', 'Ekli form · ' + hit.base + ' (-' + hit.suffix + ')'));
+    else if (inflected) faWrap.appendChild(el('div', 'story-word-note', 'Çekimli form · mastar anlamı'));
+    head.appendChild(faWrap);
+
+    if (!missing) {
+      const fav = el('button', 'mini-btn fav-btn story-word-fav' + (favorites.includes(entry.id) ? ' active' : ''), favorites.includes(entry.id) ? '★ Favoride' : '☆ Favorilere ekle');
+      fav.type = 'button';
+      fav.title = favorites.includes(entry.id) ? 'Favoriden çıkar' : 'Favoriye ekle';
+      fav.addEventListener('click', function (ev) {
         ev.stopPropagation();
-        openDictionaryEntry(entry);
+        toggleFav(entry.id);
+        const on = favorites.includes(entry.id);
+        fav.classList.toggle('active', on);
+        fav.textContent = on ? '★ Favoride' : '☆ Favorilere ekle';
+        fav.title = on ? 'Favoriden çıkar' : 'Favoriye ekle';
       });
+      head.appendChild(fav);
     }
-    const fav = el('button', 'mini-btn fav-btn story-pop-fav' + (favorites.includes(entry.id) ? ' active' : ''), favorites.includes(entry.id) ? '★' : '☆');
-    fav.type = 'button';
-    fav.title = favorites.includes(entry.id) ? 'Favoriden çıkar' : 'Favoriye ekle';
-    fav.addEventListener('click', function (ev) {
-      ev.stopPropagation();
-      toggleFav(entry.id);
-      const on = favorites.includes(entry.id);
-      fav.classList.toggle('active', on);
-      fav.textContent = on ? '★' : '☆';
-      fav.title = on ? 'Favoriden çıkar' : 'Favoriye ekle';
-    });
-    top.append(fa, fav);
-    pop.appendChild(top);
-    if (hit.suffix) pop.appendChild(el('div', 'story-pop-note', 'Ekli form · ' + hit.base + ' (-' + hit.suffix + ')'));
-    else if (inflected) pop.appendChild(el('div', 'story-pop-note', 'Çekimli form · mastar anlamı'));
-    if (entry.pron) pop.appendChild(el('div', 'story-pop-pron', entry.pron));
-    pop.appendChild(el('div', 'story-pop-tr', entry.tr));
-    tokenEl.classList.add('active');
-    tokenEl.appendChild(pop);
-    storyPopover = pop;
-    storyPopoverEntryId = entry.id;
+    body.appendChild(head);
+
+    if (missing) {
+      body.appendChild(el('div', 'story-word-missing', 'Bu kelime henüz sözlükte yok.'));
+      const actions = el('div', 'story-word-actions');
+      const addBtn = el('button', 'primary-btn', 'Kelime öner / ekle');
+      addBtn.type = 'button';
+      addBtn.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        openMissingWordPrompt(entry.fa || hit.fa || '');
+      });
+      actions.appendChild(addBtn);
+      body.appendChild(actions);
+    } else {
+      if (entry.pron) body.appendChild(el('div', 'story-word-pron', entry.pron));
+      body.appendChild(el('div', 'story-word-tr', entry.tr));
+      if (verb) {
+        const actions = el('div', 'story-word-actions');
+        const openBtn = el('button', 'ghost-btn', 'Sözlükte aç');
+        openBtn.type = 'button';
+        openBtn.addEventListener('click', function (ev) {
+          ev.stopPropagation();
+          closeStoryPopover();
+          openDictionaryEntry(entry);
+        });
+        actions.appendChild(openBtn);
+        body.appendChild(actions);
+      }
+    }
+
+    if (tokenEl && tokenEl.classList) tokenEl.classList.add('active');
+    storyPopover = null;
+    storyPopoverEntryId = (entry && entry.id) || ('miss::' + normFa(entry.fa || hit.fa || ''));
+    openSheet('storyWordSheet');
   }
 
   function renderStoryFa(text, sentenceEl) {
@@ -1409,11 +1455,13 @@
         btn.dataset.wordId = hit.entry.id;
         btn.addEventListener('click', function (ev) {
           ev.stopPropagation();
-          if (sentenceEl && sentenceEl.classList.contains('translated')) {
+          // Satır altı (interlinear) modda cümle çevirisi zaten görünür; kelime kartını aç.
+          const interlinear = sentenceEl && sentenceEl.classList.contains('interlinear');
+          if (!interlinear && sentenceEl && sentenceEl.classList.contains('translated')) {
             toggleStorySentence(sentenceEl);
             return;
           }
-          if (!isVerb(hit.entry)) {
+          if (!interlinear && !isVerb(hit.entry)) {
             if (sentenceEl && sentenceEl.getAttribute('data-tr')) toggleStorySentence(sentenceEl);
             return;
           }
@@ -1425,9 +1473,20 @@
         });
         frag.appendChild(btn);
       } else {
-        const span = el('span', 'story-token plain', raw);
-        span.setAttribute('dir', 'rtl');
-        frag.appendChild(span);
+        // Sözlükte bulunmayan kelime de tıklanabilir olsun (öneri/ekleme akışı)
+        const miss = el('button', 'story-token missing', raw);
+        miss.type = 'button';
+        miss.setAttribute('dir', 'rtl');
+        miss.addEventListener('click', function (ev) {
+          ev.stopPropagation();
+          const missId = 'miss::' + normFa(raw);
+          if (storyPopover && storyPopoverEntryId === missId && miss.classList.contains('active')) {
+            closeStoryPopover();
+            return;
+          }
+          openStoryPopover(miss, { missing: true, fa: raw, entry: { id: missId, fa: raw, tr: '', pron: '' } });
+        });
+        frag.appendChild(miss);
       }
       last = m.index + raw.length;
     }
@@ -1462,6 +1521,43 @@
     return [{ fa: fa, tr: tr }];
   }
 
+  function applyStoryInterlinearMode(root) {
+    const scope = root || document;
+    $$('.story-sentence-inline', scope).forEach(function (sentenceEl) {
+      const hasTr = !!sentenceEl.getAttribute('data-tr');
+      const trLine = $('.story-sentence-tr-inline', sentenceEl);
+      const faLine = $('.story-sentence-fa-inline', sentenceEl);
+      sentenceEl.classList.toggle('interlinear', !!storyShowTr);
+      if (storyShowTr) {
+        // Satır altı mod: Farsça + Türkçe birlikte görünür (yoksa Farsça tek başına kalır)
+        sentenceEl.classList.remove('translated');
+        sentenceEl.setAttribute('aria-expanded', hasTr ? 'true' : 'false');
+        if (faLine) faLine.hidden = false;
+        if (trLine) trLine.hidden = !hasTr;
+      } else {
+        // Kapalı: önceki "dokununca dön" davranışına dön (varsayılan Farsça)
+        if (faLine) faLine.hidden = false;
+        if (trLine) trLine.hidden = true;
+        sentenceEl.classList.remove('translated');
+        sentenceEl.setAttribute('aria-expanded', 'false');
+      }
+    });
+  }
+
+  function setStoryShowTr(on) {
+    storyShowTr = !!on;
+    try { localStorage.setItem('fatr.storyShowTr.v1', JSON.stringify(storyShowTr)); } catch (e) {}
+    syncStoryControls();
+    applyStoryInterlinearMode(document);
+  }
+
+  function syncStoryControls() {
+    const toggle = $('#storyShowTrToggle');
+    const state = $('#storyShowTrState');
+    if (toggle) toggle.checked = !!storyShowTr;
+    if (state) state.textContent = storyShowTr ? 'Açık' : 'Kapalı';
+  }
+
   function setStorySentenceTranslated(sentenceEl, translated) {
     if (!sentenceEl) return;
     const faLine = $('.story-sentence-fa-inline', sentenceEl);
@@ -1488,6 +1584,8 @@
   }
 
   function toggleStorySentence(sentenceEl) {
+    // Satır altı mod açıkken çeviri zaten görünür; tıklama cümleyi "çevirme" moduna sokmasın.
+    if (storyShowTr) return;
     if (!sentenceEl || !sentenceEl.getAttribute('data-tr')) return;
     const willTranslate = !sentenceEl.classList.contains('translated');
     closeStoryPopover();
@@ -1523,6 +1621,7 @@
     if (!box) return;
     closeStoryPopover();
     box.innerHTML = '';
+    syncStoryControls();
     $$('#readingLevels .chip').forEach((b) => b.classList.toggle('active', b.dataset.level === storyLevel));
 
     const list = STORIES.filter((s) => s.level === storyLevel);
@@ -1554,7 +1653,7 @@
       const body = el('div', 'story-body');
       body.hidden = true;
       if (story.fa) {
-        if (story.tr) body.appendChild(el('div', 'story-hint', 'Cümleye dokun → Türkçeye dön · Fiile dokun → anlam/favori'));
+        if (story.tr) body.appendChild(el('div', 'story-hint', 'Kelimeye dokun → anlam/favori · Satır altı çeviri anahtarıyla Türkçeyi aç/kapat'));
         const prose = el('p', 'story-prose');
         prose.setAttribute('dir', 'rtl');
         const pairs = alignStorySentences(story.fa, story.tr);
@@ -1589,6 +1688,7 @@
           if (idx < pairs.length - 1) prose.appendChild(document.createTextNode(' '));
         });
         body.appendChild(prose);
+        applyStoryInterlinearMode(body);
       } else if (story.tr) {
         const node = el('div', 'story-text story-tr');
         node.textContent = story.tr;
@@ -1614,6 +1714,7 @@
         arrow.textContent = willOpen ? '▴' : '▾';
         summary.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
         if (!willOpen) closeStoryPopover();
+        else applyStoryInterlinearMode(body);
       });
 
       wrap.append(summary, body);
@@ -2384,6 +2485,10 @@
     node.hidden = true;
     const i = sheetStack.indexOf(id);
     if (i !== -1) sheetStack.splice(i, 1);
+    if (id === 'storyWordSheet') {
+      storyPopoverEntryId = null;
+      $$('.story-token.active').forEach(function (n) { n.classList.remove('active'); });
+    }
   }
 
   function getAppPlugin() {
@@ -3667,6 +3772,10 @@
       storyLevel = b.dataset.level;
       renderReading();
     }));
+    const storyTrToggle = $('#storyShowTrToggle');
+    if (storyTrToggle) storyTrToggle.addEventListener('change', function () {
+      setStoryShowTr(!!storyTrToggle.checked);
+    });
 
     // Yönetici girişi: üstteki başlığa basılı tut (normal kullanıcıya görünmez).
     const brand = $('#brand');

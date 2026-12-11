@@ -233,6 +233,20 @@ main { flex: 1; padding: 0 16px 16px; }
 
 /* ---------- Okuma pratiği ---------- */
 .reading-levels { display: flex; gap: 6px; margin: 12px 0; }
+.reading-tools { display: flex; align-items: center; justify-content: flex-end; margin: -2px 0 12px; }
+.story-translate-toggle {
+  display: inline-flex; align-items: center; gap: 10px; cursor: pointer;
+  padding: 8px 10px; border-radius: 999px; border: 1px solid var(--border);
+  background: var(--surface); color: var(--text); font: inherit;
+}
+.story-translate-label { font-size: .8rem; color: var(--muted); font-weight: 600; }
+.story-translate-state {
+  font-size: .75rem; font-weight: 700; color: var(--accent);
+  min-width: 36px; text-align: right;
+}
+.story-translate-toggle .toggle-switch { width: 42px; height: 24px; flex-shrink: 0; }
+.story-translate-toggle .toggle-slider:before { height: 18px; width: 18px; left: 2px; bottom: 2px; }
+.story-translate-toggle input:checked + .toggle-slider:before { transform: translateX(18px); }
 .reading-list { display: grid; gap: 12px; }
 .story-card {
   background: var(--surface); border: 1px solid var(--border);
@@ -294,6 +308,30 @@ main { flex: 1; padding: 0 16px 16px; }
   line-height: 1.6;
   color: var(--text);
 }
+/* Interlinear (satır altı) mod */
+.story-sentence-inline.interlinear {
+  display: block;
+  padding: 6px 8px;
+  margin: 2px 0;
+  cursor: default;
+  background: transparent;
+}
+.story-sentence-inline.interlinear:hover,
+.story-sentence-inline.interlinear:focus-visible {
+  background: color-mix(in srgb, var(--accent-soft) 55%, transparent);
+}
+.story-sentence-inline.interlinear .story-sentence-fa-inline {
+  display: block;
+}
+.story-sentence-inline.interlinear .story-sentence-tr-inline {
+  display: block;
+  margin-top: 4px;
+  font-size: .8rem;
+  font-weight: 500;
+  line-height: 1.55;
+  color: var(--muted);
+}
+.story-sentence-inline.interlinear .story-sentence-tr-inline[hidden] { display: none !important; }
 .story-tr, .story-pron { line-height: 1.6; }
 .story-fa {
   font-family: "Noto Naskh Arabic", "Amiri", serif; font-size: 1.12rem;
@@ -553,7 +591,15 @@ main { flex: 1; padding: 0 16px 16px; }
 .story-pop-fa { font-family: "Noto Naskh Arabic","Amiri",serif; font-size:1.15rem; direction:rtl; }
 .story-pop-pron { color: var(--muted); font-size:.78rem; margin-bottom:2px; }
 .story-pop-tr { font-size:.9rem; font-weight:600; line-height:1.4; }
+.story-pop-tr.missing { color: var(--muted); font-weight: 500; font-style: italic; }
 .story-pop-fav { flex-shrink:0; }
+.story-pop-actions { margin-top: 8px; display: flex; gap: 8px; }
+.story-pop-suggest {
+  border: 1px solid var(--border); background: var(--accent-soft); color: var(--accent);
+  font: inherit; font-size: .78rem; font-weight: 700; padding: 7px 10px; border-radius: 8px;
+  cursor: pointer; width: 100%;
+}
+.story-pop-suggest:hover, .story-pop-suggest:focus-visible { filter: brightness(0.98); outline: none; }
 .story-pop-lemma {
   border: 0;
   border-bottom: 1px dashed var(--accent);
