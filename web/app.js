@@ -298,6 +298,8 @@
   let storyLevel = 'zor';
   let editingStoryId = null;
   let storyShowTr = load('fatr.storyShowTr.v1', true) !== false;
+  let openStoryId = null;
+  let storySig = '';
 
   const $ = (sel, root) => (root || document).querySelector(sel);
   const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
@@ -1103,6 +1105,16 @@
     return list.length + ':' + h;
   }
 
+  function storySignature(list) {
+    let h = 5381;
+    for (let i = 0; i < list.length; i++) {
+      const s = list[i];
+      const k = String(s.id || '') + '|' + String(s.level || '') + '|' + String(s.titleFa || '') + '|' + String(s.titleTr || '') + '|' + String(s.fa || '') + '|' + String(s.tr || '') + '|' + String(s.pron || '');
+      for (let j = 0; j < k.length; j++) h = ((h * 33) ^ k.charCodeAt(j)) >>> 0;
+    }
+    return list.length + ':' + h;
+  }
+
   function refreshPool() {
     const next = buildPool();
     const sig = poolSignature(next);
@@ -1116,9 +1128,20 @@
     updateFavBadge();
   }
 
-  function refreshStories() {
-    STORIES = mergeStories(cloudStories, BUNDLED_STORIES);
-    renderReading();
+  function refreshStories(forceRender) {
+    const next = mergeStories(cloudStories, BUNDLED_STORIES);
+    const sig = storySignature(next);
+    const changed = sig !== storySig;
+    if (changed) {
+      storySig = sig;
+      STORIES = next;
+    }
+    // Liste içeriği değişmediyse okuma ekranını yeniden kurma (açık hikaye kapanmasın).
+    if (changed || forceRender) {
+      renderReading();
+    } else if (openStoryId && !STORIES.some(function (s) { return s.id === openStoryId; })) {
+      openStoryId = null;
+    }
     if (cloudTab === 'stories' && cloudAuthed) renderCloudStories();
   }
 
@@ -1841,6 +1864,9 @@
     const info = $('#readingInfo');
     if (info) info.textContent = list.length ? list.length + ' hikaye' : '';
 
+    // Açık hikaye artık mevcut listede yoksa durumu temizle.
+    if (openStoryId && !list.some(function (s) { return s.id === openStoryId; })) openStoryId = null;
+
     if (!list.length) {
       const e = el('div', 'empty');
       e.appendChild(el('div', 'big', '📖'));
@@ -1852,6 +1878,7 @@
 
     list.forEach((story, i) => {
       const wrap = el('article', 'story-card');
+      wrap.dataset.storyId = story.id;
 
       const summary = el('button', 'story-summary');
       summary.type = 'button';
@@ -1878,6 +1905,7 @@
         body.hidden = true;
         arrow.textContent = '▾';
         summary.setAttribute('aria-expanded', 'false');
+        if (openStoryId === story.id) openStoryId = null;
       });
       toolbar.append(hint, closeBtn);
       body.appendChild(toolbar);
@@ -1935,12 +1963,34 @@
         body.hidden = false;
         arrow.textContent = '▴';
         summary.setAttribute('aria-expanded', 'true');
+        openStoryId = story.id;
         applyStoryInterlinearMode(body);
       });
 
       wrap.append(summary, body);
       box.appendChild(wrap);
     });
+
+    // Periyodik senkron/yenileme sonrası açık hikayeyi koru (yalnızca içerik gerçekten değiştiyse render buraya gelir).
+    if (openStoryId) {
+      const card = $$('#readingList .story-card').find(function (n) { return n.dataset.storyId === openStoryId; });
+      if (card) {
+        const body = $('.story-body', card);
+        const arrow = $('.story-arrow', card);
+        const summary = $('.story-summary', card);
+        if (body && body.hidden) {
+          $$('#readingList .story-body').forEach((x) => { x.hidden = true; });
+          $$('#readingList .story-arrow').forEach((x) => { x.textContent = '▾'; });
+          $$('#readingList .story-summary').forEach((x) => x.setAttribute('aria-expanded', 'false'));
+          body.hidden = false;
+          if (arrow) arrow.textContent = '▴';
+          if (summary) summary.setAttribute('aria-expanded', 'true');
+          applyStoryInterlinearMode(body);
+        }
+      } else {
+        openStoryId = null;
+      }
+    }
   }
   function toggleFav(id) {
     if (favorites.includes(id)) removeFavorite(id);
@@ -3121,6 +3171,25 @@
     if (sheetStack.length) {
       closeSheet(sheetStack[sheetStack.length - 1]);
       return;
+    }
+    // "Geri" açık hikayeyi kapatır (yalnızca okuma sekmesi görünürken).
+    if (openStoryId) {
+      const readingView = $('#view-reading');
+      if (readingView && readingView.classList.contains('active')) {
+        const card = $$('#readingList .story-card').find(function (n) { return n.dataset.storyId === openStoryId; });
+        const body = card ? $('.story-body', card) : null;
+        if (body && !body.hidden) {
+          const arrow = $('.story-arrow', card);
+          const summary = $('.story-summary', card);
+          body.hidden = true;
+          if (arrow) arrow.textContent = '▾';
+          if (summary) summary.setAttribute('aria-expanded', 'false');
+          openStoryId = null;
+          closeStoryPopover();
+          return;
+        }
+        openStoryId = null;
+      }
     }
     if (tabStack.length > 1) {
       tabStack.pop();
