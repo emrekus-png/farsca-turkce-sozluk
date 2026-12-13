@@ -14,7 +14,7 @@
 - Yönetici: PIN + Firebase girişiyle **onay kuyruğu**, bulut kelime düzenleme/silme ve toplu ekleme
 - İnternet olmadan da çalışır; kelimeler cihazda saklanır, bağlantı gelince bulutla senkron olur
 - Fiil kartındaki **çekim ikonuna** dokununca 6 kişilik çekim ekranı: Farsça + Latin okunuş + Türkçe karşılık
-- **Okuma Pratiği** bölümü: Zor → Orta → Kolay seviyelerinde hikâyelerle okuma çalışması
+- **Okuma Pratiği** bölümü: Kolay → Orta → Zor seviyelerinde hikâyelerle okuma çalışması; okundu bilgisi cihazda tutulur
 - Uygulama adı, alt başlık, tema, renk, yazı boyutu ayarları
 
 ## 1) Bilgisayarda önizleme (opsiyonel)
@@ -130,7 +130,7 @@ Yeni eklediğin bir kelimenin fiil sayılması için **Tür: fiil** yazman yeter
 
 ### Okuma pratiği hikâyeleri
 
-Uygulamada **Sözlük → Favoriler → Geçmiş → Okuma Pratiği** sırasıyla 4 sekme vardır; `Okuma Pratiği` son sekmedir. Seviye sırası **Zor → Orta → Kolay** şeklindedir. Hikâyeler `data/stories.json` içindeki gömülü içerikten gelir; admin ayrıca uygulama içinden **Bulut yönetimi > Hikayeler** sekmesinden hikaye ekleyip düzenleyebilir/silebilir. Bu hikayeler Firestore `stories` koleksiyonuna kaydedilir ve cihazlara senkronize edilir; sadece admin yazabilir. Farsça metin düz yazı olarak kalır; bir cümleye dokununca o cümle yerinde Türkçeye döner, tekrar dokununca Farsçaya geri gelir. Aynı anda tek cümle Türkçe olur; satır uzunluğu farkından doğan ufak kayma olabilir. Fiile dokununca anlam/favori penceresi çıkar; fiil olmayan kelimelerde anlam penceresi açılmaz. Penceredeki mastara dokununca Sözlük sekmesinde o mastarın kartı açılır. Çekimler sözlük kartının sağındaki çekim düğmesinden görülebilir. Telaffuz hikâyenin altında kalır. Favoriye ekleme popover’dan yapılır.
+Uygulamada **Sözlük → Favoriler → Geçmiş → Okuma Pratiği** sırasıyla 4 sekme vardır; `Okuma Pratiği` son sekmedir. Seviye sırası **Kolay → Orta → Zor** şeklindedir. Hikâyeler `data/stories.json` içindeki gömülü içerikten gelir; admin ayrıca **Okuma Pratiği** ekranındaki **+ Yeni Hikâye Ekle** düğmesiyle (veya **Bulut yönetimi > Hikayeler** sekmesinden) hikaye ekleyip düzenleyebilir/silebilir. Yönetici düğmeleri yalnızca PIN + Firebase yönetici oturumu açıkken görünür. Hikayeler Firestore `stories` koleksiyonuna kaydedilir ve cihazlara senkronize edilir; sadece admin yazabilir. Hikâye kartları Farsça başlık, Türkçe başlık, seviye rozeti, süre/kelime sayısı ve yeşil **✓ Okundu** rozetiyle listelenir. **Okundu** bilgisi yalnızca cihazda (`localStorage`) tutulur, Firebase'e yazılmaz. Hikâye açıldığında üst araç çubuğundaki **Satır Altı Çeviri** anahtarıyla Türkçe çeviri gösterilip gizlenebilir ve bu tercih cihazda saklanır. Farsça metinde noktalama işaretleri ayrı tutulur; kelimeye dokununca noktalama temizlenerek sözlük aranır. `تا اینکه`, `در حالی که`, `به خاطر اینکه` gibi çok kelimeli bağlaçlar tek blok olarak çözülür. `کتاب ها` / `کتاب‌های` gibi çoğul ve `خانواده اش` gibi iyelik-kişi ekleri kök kelimeye bağlanır; iki kelime birlikte vurgulanır ve ek türü popover'da belirtilir. Fiile dokununca anlam/favori penceresi çıkar. Penceredeki mastara dokununca Sözlük sekmesinde o mastarın kartı açılır. Çekimler sözlük kartının sağındaki çekim düğmesinden görülebilir. Telaffuz hikâyenin altında kalır. Favoriye ekleme popover’dan yapılır.
 
 Format:
 
@@ -150,8 +150,8 @@ Format:
 
 - `level`: `zor`, `orta` veya `kolay`
 - `fa`, `tr`, `pron` alanları hikâyenin **tam metnidir**; cümle cümle veya paragraf paragraf bölünmez.
-- Ekranda sırayla Farsça tam metin, Türkçe tam metin ve Latin okunuş tam metin alt alta gösterilir.
-- `pron` isteğe bağlıdır; boş bırakılabilir.
+- Ekranda Farsça metin kelime kelime tıklanabilir biçimde gösterilir; Türkçe çeviri hikâye içindeki **Satır Altı Çeviri** anahtarı açıkken cümle altlarında görünür.
+- `pron` isteğe bağlıdır; doluysa hikâyenin altında Latin okunuş olarak gösterilir.
 - Dosyayı değiştirdikten sonra `node scripts/embed-dictionary.js` çalıştırılır; GitHub Actions derlemesi bunu otomatik yapar ve `web/stories.js` dosyasını yeniler.
 
 ## 4) Firebase bulut senkronizasyonu

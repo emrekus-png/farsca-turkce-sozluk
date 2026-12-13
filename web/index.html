@@ -111,20 +111,14 @@
           <h2>Okuma pratiği</h2>
           <span class="muted small" id="readingInfo"></span>
         </div>
-        <div class="reading-levels" id="readingLevels">
-          <button class="chip active" data-level="zor" type="button">Zor</button>
+        <div class="reading-levels" id="readingLevels" role="group" aria-label="Hikâye seviyesi">
+          <button class="chip active" data-level="kolay" type="button">Kolay</button>
           <button class="chip" data-level="orta" type="button">Orta</button>
-          <button class="chip" data-level="kolay" type="button">Kolay</button>
+          <button class="chip" data-level="zor" type="button">Zor</button>
         </div>
-        <div class="reading-tools">
-          <label class="story-translate-toggle" for="storyShowTrToggle">
-            <span class="story-translate-label">Satır Altı Çeviri</span>
-            <span class="story-translate-state" id="storyShowTrState">Açık</span>
-            <span class="toggle-switch" aria-hidden="true">
-              <input id="storyShowTrToggle" type="checkbox" checked>
-              <span class="toggle-slider"></span>
-            </span>
-          </label>
+        <div class="reading-admin" id="readingAdminBar" hidden>
+          <span class="reading-admin-label"><span class="reading-admin-dot" aria-hidden="true"></span>Yönetici görünümü</span>
+          <button class="story-admin-new" id="btnReadingNewStory" type="button">+ Yeni Hikâye Ekle</button>
         </div>
         <div class="reading-list" id="readingList"></div>
       </section>
