@@ -295,9 +295,46 @@
     { key: 'zor', label: 'Zor' },
   ];
   const STORY_LEVEL_KEYS = new Set(STORY_LEVELS.map((l) => l.key));
+  function cleanStoryWordOverride(v) {
+    if (!v || typeof v !== 'object') return null;
+    const out = {};
+    if (v.customTr != null && String(v.customTr).trim()) out.customTr = String(v.customTr).trim();
+    if (v.linkedDictId != null && String(v.linkedDictId).trim()) out.linkedDictId = String(v.linkedDictId).trim();
+    if (v.linkedFa != null && String(v.linkedFa).trim()) out.linkedFa = String(v.linkedFa).trim();
+    if (Array.isArray(v.customNotes)) {
+      const notes = v.customNotes.map(function (n) { return String(n || '').trim(); }).filter(Boolean);
+      if (notes.length) out.customNotes = notes;
+    }
+    if (Array.isArray(v.customAlts)) {
+      const alts = v.customAlts.map(function (a) {
+        if (!a || typeof a !== 'object') return null;
+        const fa = String(a.fa || '').trim();
+        const tr = String(a.tr || '').trim();
+        if (!fa && !tr) return null;
+        return { fa: fa, tr: tr };
+      }).filter(Boolean);
+      if (alts.length) out.customAlts = alts;
+    }
+    if (v.hideAutoNotes) out.hideAutoNotes = true;
+    if (v.hideAutoAlts) out.hideAutoAlts = true;
+    if (!out.customTr && !out.linkedDictId && !out.linkedFa && !out.customNotes && !out.customAlts && !out.hideAutoNotes && !out.hideAutoAlts) return null;
+    return out;
+  }
+  function cleanStoryWordOverrides(map) {
+    if (!map || typeof map !== 'object' || Array.isArray(map)) return {};
+    const out = {};
+    Object.keys(map).forEach(function (k) {
+      const key = String(k || '').trim();
+      if (!/^token_\d+$/.test(key)) return;
+      const clean = cleanStoryWordOverride(map[k]);
+      if (clean) out[key] = clean;
+    });
+    return out;
+  }
+
   function normalizeStory(s, i) {
     const level = String((s && s.level) || '').trim().toLowerCase();
-    return {
+    const out = {
       id: String((s && s.id) || `hikaye-${i + 1}`),
       level: STORY_LEVEL_KEYS.has(level) ? level : 'kolay',
       titleFa: String((s && s.titleFa) || '').trim(),
@@ -306,14 +343,36 @@
       tr: String((s && s.tr) || '').trim(),
       pron: String((s && s.pron) || '').trim(),
     };
+    const overrides = cleanStoryWordOverrides(s && s.wordOverrides);
+    if (Object.keys(overrides).length) out.wordOverrides = overrides;
+    return out;
   }
   function mergeStories(primary, fallback) {
     const out = [];
     const seen = new Set();
-    (primary || []).concat(fallback || []).forEach((s, i) => {
+    const fallbackById = new Map();
+    (fallback || []).forEach((s, i) => {
+      const n = normalizeStory(s, i);
+      if (n.id && !fallbackById.has(n.id)) fallbackById.set(n.id, n);
+    });
+    // Bulut kaydı yalnızca kelime düzenlemeleri (wordOverrides) içeriyorsa
+    // gömülü hikâyenin başlık/metin alanları korunur.
+    (primary || []).forEach((s, i) => {
       const n = normalizeStory(s, i);
       if (!n.id || seen.has(n.id)) return;
+      const fb = fallbackById.get(n.id);
+      if (fb) {
+        const shellOnly = !n.titleFa && !n.titleTr && !n.fa && !n.tr && !n.pron;
+        ['titleFa', 'titleTr', 'fa', 'tr', 'pron'].forEach((k) => { if (!n[k] && fb[k]) n[k] = fb[k]; });
+        if (shellOnly) n.level = fb.level;
+      }
       if (!(n.titleFa || n.titleTr || n.fa || n.tr || n.pron)) return;
+      seen.add(n.id);
+      out.push(n);
+    });
+    (fallback || []).forEach((s, i) => {
+      const n = normalizeStory(s, i);
+      if (!n.id || seen.has(n.id)) return;
       seen.add(n.id);
       out.push(n);
     });
@@ -742,7 +801,9 @@
   }
 
   function trForms(rawTr) {
-    const first = String(rawTr || '').split(';')[0].replace(/\([^)]*\)/g, '').trim();
+    // "bakmak, incelemek, gözlemlemek" gibi çok anlamlı kayıtlarda çekim ilk
+    // (birincil) anlamdan üretilir; yoksa son kelime yanlış çekilir.
+    const first = String(rawTr || '').split(/[;,]/)[0].replace(/\([^)]*\)/g, '').trim();
     const clean = C_TR_ALIAS[normTr(first)] || first;
     const split = splitWord(clean);
     const whole = C_TR[normTr(clean)];
@@ -1330,14 +1391,20 @@
     return String(raw || '').split('\u200C').map(function (x) { return x.trim(); }).filter(Boolean);
   }
 
-  function tryStoryWindow(raws, start, len) {
+  function tryStoryWindow(raws, start, len, ctx) {
     const rawParts = raws.slice(start, start + len);
     if (!rawParts.length) return null;
     if (len === 1) {
-      const direct = lookupFaWord(rawParts[0]);
+      const context = Object.assign({}, ctx || {});
+      const next = raws[start + 1] || '';
+      const prev = raws[start - 1] || '';
+      context.nextRaw = next;
+      context.prevRaw = prev;
+      context.sentenceEnd = isSentenceBoundaryToken(next) || (start === raws.length - 1);
+      const direct = lookupFaWord(rawParts[0], context);
       if (direct) return direct;
       const expanded = expandStoryToken(rawParts[0]);
-      if (expanded.length > 1) return tryStoryParts(expanded);
+      if (expanded.length > 1) return tryStoryParts(expanded, context);
       return null;
     }
     // Çok kelimeli bağlaç penceresi (تا اینکه / در حالی که ...).
@@ -1348,37 +1415,40 @@
     rawParts.forEach(function (r) {
       expandStoryToken(r).forEach(function (p) { parts.push(p); });
     });
-    return tryStoryParts(parts);
+    const context = Object.assign({}, ctx || {});
+    context.nextRaw = raws[start + len] || '';
+    context.prevRaw = raws[start - 1] || '';
+    context.sentenceEnd = isSentenceBoundaryToken(context.nextRaw) || ((start + len) >= raws.length);
+    return tryStoryParts(parts, context);
   }
-
-  function tryStoryParts(parts) {
+  function tryStoryParts(parts, ctx) {
     if (!parts.length) return null;
     const last = parts[parts.length - 1];
 
-    if (parts.length === 1) return lookupFaWord(last);
+    if (parts.length === 1) return lookupFaWord(last, ctx || {});
 
     const verb = faVerbLemma(last);
     if (!verb) return null;
 
-    // Sondaki fiilden önceki önek zinciri: زنگ می زدم -> prefix=[می], noun=[زنگ]
+    // Sondaki fiilden önceki önek zinciri: نمی می کنم -> prefix=[می], noun=[نم]
     let p = parts.length - 2;
     while (p >= 0 && isStoryVerbPrefix(parts[p])) p--;
     const prefixParts = parts.slice(p + 1, parts.length - 1);
     const nounParts = parts.slice(0, p + 1);
 
-    // Gelecek zaman: خواهم رفت / نخواهد رفت
+    // Gelecek zaman: خواهم کرد / خواهند کرد
     if (!prefixParts.length && nounParts.length === 1 && isStoryFutureAux(nounParts[0])) {
       const hit = lookupVerbGroup([nounParts[0], last]);
       if (hit) return Object.assign({}, hit, { future: true });
     }
 
-    // Yalnızca önek + fiil: می روم / نمی دانم / بزنم
+    // Yalnızca önek + fiil: می رود / نمی کنم / بکن
     if (!nounParts.length && prefixParts.length) {
       const hit = lookupVerbGroup(parts);
       if (hit) return hit;
     }
 
-    // İsim + çekimli yardımcı fiil: زنگ زدم / تصمیم گرفتم / انجام داد
+    // İsim + çekimli yardımcı fiil: حرف زد / پیدا کردم / حس کرد
     if (nounParts.length) {
       const noun = nounParts.join(' ');
       const compound = lookupCompoundInfinitive(noun, verb.infinitive);
@@ -1399,9 +1469,6 @@
     }
     return null;
   }
-
-  // "کتاب های" / "خانواده اش" gibi ayrı yazılmış çoğul veya iyelik-kişi eklerini
-  // iki kelimeyi birlikte vurgulayarak kök kelimeye bağlar.
   function storyTokensAdjacent(wordEls, a, b) {
     if (Math.abs(a - b) !== 1) return false;
     const hi = Math.max(a, b);
@@ -1594,12 +1661,13 @@
     const suffixGroup = tryStorySuffixGroup(wordEls, raws, idx);
     if (suffixGroup) return suffixGroup;
     const n = raws.length;
-    // Önce 3'lü, sonra 2'li, en son tek kelime.
+    // Önce 3''lü, sonra 2''li, en son tek kelime.
     for (let len = Math.min(3, n); len >= 1; len--) {
       const first = Math.max(0, idx - len + 1);
       const last = Math.min(idx, n - len);
       for (let start = first; start <= last; start++) {
-        const hit = tryStoryWindow(raws, start, len);
+        const context = { sentenceEnd: isSentenceBoundaryToken(raws[start + len] || '') || ((start + len) >= n), nextRaw: raws[start + len] || '', prevRaw: raws[start - 1] || '' };
+        const hit = tryStoryWindow(raws, start, len, context);
         if (hit) {
           const indices = [];
           for (let k = start; k < start + len; k++) indices.push(k);
@@ -1609,7 +1677,6 @@
     }
     return null;
   }
-
   // Ek soyma için hafif normalizasyon: harekeler ve ZWNJ kaldırılır, Arapça
   // ي/ك/ة varyantları Farsça biçimlerine çevrilir; آ korunur (kök olarak
   // gösterilebilsin).
@@ -1626,14 +1693,33 @@
   }
 
   // Belirsizlik ekinin (yâ-yi nekire) kaynaştırmalı yüzey biçimleri. ZWNJ'siz
-  // metinde: -های -> -ای (خانه‌ای -> خانه), -هی -> -ی (خانه‌ی -> خانه),
+  // metinde: -ه‌ای (های) -> -ای (خانه‌ای -> خانه),
   // -یی -> -یی (دانشجویی -> دانشجو, yalnız ا/و sonrası kaynaştırma).
+  // DİKKAT: ـه‌ی / هی (tek ی) belirsizlik DEĞİL, izafedir (kural 3); burada üretilmez.
   function faIndefiniteOptions(text) {
     const opts = [];
-    if (text.endsWith('های')) opts.push({ stem: text.slice(0, -2), suf: 'ای' });
-    if (text.endsWith('هی')) opts.push({ stem: text.slice(0, -1), suf: 'ی' });
+    if (text.endsWith('های')) opts.push({ stem: text.slice(0, -2), suf: 'ای', kind: 'indef' });
     if (text.endsWith('یی') && /[او]$/.test(text.slice(0, -2))) {
-      opts.push({ stem: text.slice(0, -2), suf: 'یی' });
+      opts.push({ stem: text.slice(0, -2), suf: 'یی', kind: 'indef' });
+    }
+    return opts;
+  }
+
+  // Kural 3: Kesin izafe biçimleri.
+  //  - ـه‌ی / هی  (he + yeh)  -> izafe, kök = -ه
+  //  - ۀ          (heh with yeh above, U+06C0) -> izafe, kök = -ه
+  //  - ا/و + tek ی (یی değil) -> izafe, kök = ی çıkarılmış hali
+  function faIzafeOptions(text) {
+    const opts = [];
+    if (text.endsWith('هی')) {
+      opts.push({ stem: text.slice(0, -1), suf: 'ی', kind: 'izafe', note: 'İzafe Bağlantısı (-ye): Tamlama eki' });
+    }
+    if (text.endsWith('\u06C0')) {
+      opts.push({ stem: text.slice(0, -1) + 'ه', suf: 'ۀ', kind: 'izafe', note: 'İzafe Bağlantısı (-ye): Tamlama eki' });
+    }
+    // ا/و + tek ی => izafe (ama ا/و + یی => belirsizliktir)
+    if (text.length > 2 && text.endsWith('ی') && !text.endsWith('یی') && /[او]$/.test(text.slice(-2, -1))) {
+      opts.push({ stem: text.slice(0, -1), suf: 'ی', kind: 'izafe', note: 'İzafe Bağlantısı (-ye): Tamlama eki' });
     }
     return opts;
   }
@@ -1644,20 +1730,24 @@
   //   Aşama 3: kalan kökün sözlükte aranması.
   // Her ara gövde de sözlükte kontrol edilir; en az katmanlı geçerli çözümleme
   // tercih edilir (yanlış aşırı soymayı önler).
+  // Zincirleme ek soyma (en dıştan köke doğru):
+  //   Aşama 1: iyelik/kişi zamiri eki (م/ت/ش/مان/تان/شان ve kaynaştırmalı varyantları),
+  //   Aşama 2: çoğul eki (ها/ان/یان/گان ...) veya belirsizlik eki (-ی),
+  //   Aşama 3: kalan kökün sözlükte aranması.
+  // Her ara gövde de sözlükte kontrol edilir.
+  // NOT (Kural 1): Doğrudan sözlük kaydı olsa bile çözümleme durdurulmaz;
+  // adaylar toplanır ve bağlama göre sıralanır.
   function faSuffixChain(text) {
     const src = String(text || '');
     if (!src) return null;
-    // Sözlük önceliği: kendi haliyle kayıtlı kelimenin (ایرانی، علمی، صندلی ...)
-    // sonundaki `ی` asla kesilmez. Fiil çekimi kayıtları (مردی = öldün) ise isim
-    // köküne çözülen belirsizlik okumasını engellemez.
     const direct = lookupFaCore(src);
-    if (direct && direct.entry && !direct.inflected) return null;
     const candidates = [];
-    function consider(stem, chain) {
-      if (normFa(stem).length < 3) return;
+    function consider(stem, chain, meta) {
+      if (normFa(stem).length < 2) return;
       const hit = lookupFaCore(stem);
       if (!hit || !hit.entry) return;
-      candidates.push({ hit: hit, stem: stem, chain: chain });
+      const m = meta || {};
+      candidates.push({ hit: hit, stem: stem, chain: chain, izafe: !!m.izafe, note: m.note || '' });
     }
     const possOpts = [{ suf: '', kind: '' }].concat(FA_POSSESSIVE_SUFFIXES.map(function (s) {
       return { suf: s, kind: 'poss' };
@@ -1667,7 +1757,7 @@
       const afterPoss = p.suf ? src.slice(0, -p.suf.length) : src;
       // Aşama 1 ara kontrolü: iyelik eki tek başına da geçerli olabilir.
       if (p.suf) consider(afterPoss, [{ suf: p.suf, kind: 'poss' }]);
-      // Aşama 2: kalan gövdenin sonundaki çoğul/izafe veya belirsizlik eki.
+      // Aşama 2: kalan gövdenin sonundaki çoğul veya belirsizlik eki.
       FA_PLURAL_SUFFIXES.forEach(function (pl) {
         if (!afterPoss.endsWith(pl)) return;
         let stem = afterPoss.slice(0, -pl.length);
@@ -1677,79 +1767,194 @@
         if (p.suf) chain.push({ suf: p.suf, kind: 'poss' });
         consider(stem, chain);
       });
-      // Aşama 2b: belirsizlik ekinin kaynaştırmalı varyantları (-ای / -هی / -یی).
+      // Aşama 2b: belirsizlik ekinin kaynaştırmalı varyantları (-ای / -یی).
       faIndefiniteOptions(afterPoss).forEach(function (opt) {
-        const chain = [{ suf: opt.suf, kind: 'indef' }];
+        const chain = [{ suf: opt.suf, kind: opt.kind || 'indef' }];
         if (p.suf) chain.push({ suf: p.suf, kind: 'poss' });
         consider(opt.stem, chain);
       });
     });
-    if (!candidates.length) return null;
-    // En az katman önce; eşitlikte belirsizlik eki çoğul/izafeden, sonra en uzun
-    // toplam ek önce gelir.
+
+    // Kural 3: Kesin izafe biçimleri (هی/ۀ ve ا/و+ی). Bunlar belirsizlik değildir.
+    const definitiveIzafe = faIzafeOptions(src);
+    definitiveIzafe.forEach(function (opt) {
+      consider(opt.stem, [{ suf: opt.suf, kind: 'izafe' }], { izafe: true, note: opt.note });
+    });
+    possOpts.forEach(function (p) {
+      if (!p.suf) return;
+      if (!src.endsWith(p.suf) || src.length <= p.suf.length + 2) return;
+      const afterPoss = src.slice(0, -p.suf.length);
+      faIzafeOptions(afterPoss).forEach(function (opt) {
+        consider(opt.stem, [{ suf: opt.suf, kind: 'izafe' }, { suf: p.suf, kind: 'poss' }], { izafe: true, note: opt.note });
+      });
+    });
+
+    // Kesin izafe yüzeyi varsa (هی / ۀ / ا+ی / و+ی) aynı yüzeyden üretilen düz
+    // belirsizlik (-ی) adayını ele. Bu, kural 3'ü "kesin" yapar.
+    let filtered = candidates;
+    if (definitiveIzafe.length) {
+      filtered = candidates.filter(function (c) {
+        const hasIndefOnlyY = c.chain && c.chain.length === 1 && c.chain[0].kind === 'indef' && (c.chain[0].suf === 'ی');
+        return !hasIndefOnlyY;
+      });
+      // Güvenlik: filtre her şeyi silerse orijinali koru.
+      if (!filtered.length) filtered = candidates;
+    }
+
+    if (!filtered.length) return null;
     function chainLen(x) {
       return x.chain.reduce(function (t, c) { return t + c.suf.length; }, 0);
     }
     function kindRank(x) {
+      if (x.chain.some(function (c) { return c.kind === 'izafe'; })) return 3;
       if (x.chain.some(function (c) { return c.kind === 'indef'; })) return 0;
       if (x.chain.some(function (c) { return c.kind === 'plural'; })) return 1;
       return 2;
     }
-    candidates.sort(function (a, b) {
+    filtered.sort(function (a, b) {
       if (a.chain.length !== b.chain.length) return a.chain.length - b.chain.length;
       if (kindRank(a) !== kindRank(b)) return kindRank(a) - kindRank(b);
       return chainLen(b) - chainLen(a);
     });
-    return candidates[0];
+    const best = filtered[0];
+    best.all = filtered;
+    best.direct = direct;
+    return best;
+  }
+  function faHitKey(hit) {
+    if (!hit) return '';
+    const e = hit.entry || {};
+    const kind = hit.izafe ? 'izafe' : (hit.suffix ? ('suf:' + (hit.suffixChain || []).map(function(c){return c.kind;}).join('+')) : (hit.inflected ? 'infl' : 'direct'));
+    return kind + '|' + (e.id || '') + '|' + normFa(e.fa || '') + '|' + (hit.lemma || '');
   }
 
-  function lookupFaWord(raw) {
+  function mergeAltHits(list) {
+    const out = [];
+    const seen = new Set();
+    (list || []).forEach(function (h) {
+      if (!h || !h.entry) return;
+      const k = faHitKey(h);
+      if (seen.has(k)) return;
+      seen.add(k);
+      out.push(h);
+    });
+    return out;
+  }
+
+  function isSentenceBoundaryToken(raw) {
+    const t = String(raw || '').trim();
+    if (!t) return false;
+    return /[.!?؟،؛»\)\]]$/.test(t) || /^(و|اما|ولی|که|تا)$/.test(normFa(stripFaPunctuation(t)));
+  }
+
+  function isNextAdjToken(raw) {
+    const clean = stripFaPunctuation(raw);
+    const hit = lookupFaCore(clean);
+    if (!hit || !hit.entry) return false;
+    const pos = normTr(hit.entry.pos || '');
+    return pos.indexOf('sifat') >= 0 || pos.indexOf('sıfat') >= 0 || pos.indexOf('adj') >= 0;
+  }
+
+  function lookupFaWord(raw, ctx) {
     const text = stripFaPunctuation(raw);
+    const context = ctx || {};
     const direct = lookupFaCore(text);
-    // Kural 1: ana sözlükte kendi haliyle kayıtlı kelime korunur (ایرانی، صندلی ...).
-    if (direct && !direct.inflected) return direct;
     // Çok kelimeli bağlaç: tamamı tek aramada çözülür.
     const phrase = storyPhraseByText(text);
     if (phrase) return storyPhraseHit(phrase, text);
-    // Harekeli yazım (انِ) da çözülsün: ek kontrolü harekeler atılmış metinde yapılır.
-    const chain = faSuffixChain(faSuffixText(text));
-    // "مردی" hem "bir erkek" hem de "öldün" olabilir; isim köküne çözülen
-    // belirsizlik okuması fiil çekiminden önce gelir (fiil kökü ise sonra denenir).
-    if (chain && chain.hit.entry && !isVerb(chain.hit.entry)) {
-      return Object.assign({}, chain.hit, {
-        suffix: chain.chain.map(function (c) { return c.suf; }).join(''),
-        suffixChain: chain.chain,
-        base: chain.stem,
-        form: text,
-      });
+
+    // Aday 1: doğrudan sözlük kaydı (isim/sıfat/fiil/çekimli form dahil)
+    const directCandidates = [];
+    if (direct && direct.entry) {
+      directCandidates.push(Object.assign({}, direct, { lemma: direct.inflected ? (direct.entry.fa || '') : '', source: direct.inflected ? 'infl-index' : 'direct' }));
     }
-    // Çekimli fiil formu doğrudan indekste varsa onu kullan.
-    if (direct) {
-      return Object.assign({}, direct, { lemma: direct.entry ? direct.entry.fa : '' });
-    }
+
+    // Aday 2: fiil çekim / mastar çözümlemesi
+    const verbCandidates = [];
     const lemma = faVerbLemma(text);
-    // Mastar sözlükte varsa çekimli form yerine doğrudan mastar kartını göster.
     if (lemma) {
       const infHit = lookupFaCore(lemma.infinitive);
-      if (infHit) {
-        return Object.assign({}, infHit, {
-          inflected: true, lemma: infHit.entry.fa || lemma.infinitive, tense: lemma.tense, form: text,
-        });
+      if (infHit && infHit.entry) {
+        verbCandidates.push(Object.assign({}, infHit, {
+          inflected: true,
+          lemma: infHit.entry.fa || lemma.infinitive,
+          tense: lemma.tense,
+          form: text,
+          source: 'verb',
+        }));
+      } else {
+        verbCandidates.push(Object.assign(lemmaOnlyHit(lemma, text), { source: 'verb' }));
       }
     }
+
+    // Aday 3: izafe / belirsizlik / ek çözümlemesi
+    const chain = faSuffixChain(faSuffixText(text));
+    const suffixCandidates = [];
     if (chain) {
-      return Object.assign({}, chain.hit, {
-        suffix: chain.chain.map(function (c) { return c.suf; }).join(''),
-        suffixChain: chain.chain,
-        base: chain.stem,
-        form: text,
-        lemma: lemma ? lemma.infinitive : '',
+      const chainList = (chain.all || [chain]).filter(function (c) { return c && c.hit && c.hit.entry; });
+      chainList.forEach(function (c) {
+        suffixCandidates.push(Object.assign({}, c.hit, {
+          suffix: c.chain.map(function (x) { return x.suf; }).join(''),
+          suffixChain: c.chain,
+          base: c.stem,
+          form: text,
+          izafe: !!c.izafe,
+          izafeNote: c.note || '',
+          source: c.izafe ? 'izafe' : 'suffix',
+        }));
       });
     }
-    if (lemma) return lemmaOnlyHit(lemma, text);
-    return null;
-  }
 
+    const all = mergeAltHits([].concat(directCandidates, verbCandidates, suffixCandidates));
+    if (!all.length) return null;
+
+    function scoreHit(hit) {
+      let score = 0;
+      const entry = hit.entry || {};
+      const isVerbEntry = isVerb(entry);
+      const isInflectedVerb = !!hit.inflected && (!!hit.lemma || hit.tense || hit.source === 'verb' || hit.source === 'infl-index');
+      const hasIndef = !!storyIndefLayer(hit.suffixChain);
+      const hasIzafe = !!hit.izafe || (hit.suffixChain || []).some(function (c) { return c && c.kind === 'izafe'; });
+      const directDict = !!(direct && direct.entry && !direct.inflected && entry.id === direct.entry.id && !hit.suffix && !hit.inflected);
+      const nextRaw = context.nextRaw || '';
+      const atSentenceEnd = !!context.sentenceEnd;
+
+      // Kural 2: cümle/yan cümle sonu -> fiil öncelikli.
+      if (atSentenceEnd && isInflectedVerb) score += 120;
+      if (atSentenceEnd && isVerbEntry && !hit.suffix) score += 60;
+
+      // Kural 4: homograph (hem sözlükte tam kayıt hem -ی ekiyle çözümlenmiş)
+      const hasDirectNounLike = direct && direct.entry && !isVerb(direct.entry);
+      if (hasIndef && hasDirectNounLike) {
+        if (nextRaw && isNextAdjToken(nextRaw)) score += 110; // "جوانی کنجکاو" => Bir genç
+        else if (!atSentenceEnd) score += 40;
+      }
+
+      // Kural 3: izafe kesinse onu düzgün göster (ama anlamı ezmesin)
+      if (hasIzafe) score += 35;
+
+      // Cümle içi isim/fiil çakışması: isim önce
+      if (!atSentenceEnd && !hasIndef && directDict && !isVerbEntry) score += 30;
+      if (!atSentenceEnd && isInflectedVerb && direct && direct.entry && !isVerb(direct.entry)) score -= 10;
+
+      // Doğrudan sözlük kaydı genel güven
+      if (directDict) score += 20;
+
+      // Belirsizlik eki (kural 4, ünsüz+ی) - kök bulunduysa anlamlı
+      if (hasIndef) score += 25;
+
+      // Çekimli fiil formu indeksi doğrudan eşleştiyse
+      if (direct && direct.inflected && hit.source === 'infl-index' && isVerbEntry) score += 15;
+
+      return score;
+    }
+
+    const ranked = all.slice().sort(function (a, b) { return scoreHit(b) - scoreHit(a); });
+    const primary = ranked[0];
+    const alts = ranked.slice(1);
+    if (alts.length) primary.alts = alts;
+    return primary;
+  }
   buildFaWordIndex();
 
   function pickRandom(arr, n, excludeIds) {
@@ -1784,7 +1989,8 @@
     let h = 5381;
     for (let i = 0; i < list.length; i++) {
       const s = list[i];
-      const k = String(s.id || '') + '|' + String(s.level || '') + '|' + String(s.titleFa || '') + '|' + String(s.titleTr || '') + '|' + String(s.fa || '') + '|' + String(s.tr || '') + '|' + String(s.pron || '');
+      const ov = s && s.wordOverrides ? JSON.stringify(s.wordOverrides) : '';
+      const k = String(s.id || '') + '|' + String(s.level || '') + '|' + String(s.titleFa || '') + '|' + String(s.titleTr || '') + '|' + String(s.fa || '') + '|' + String(s.tr || '') + '|' + String(s.pron || '') + '|' + ov;
       for (let j = 0; j < k.length; j++) h = ((h * 33) ^ k.charCodeAt(j)) >>> 0;
     }
     return list.length + ':' + h;
@@ -2383,12 +2589,15 @@
     return indices.join(',') + '::' + id;
   }
 
-  function onStoryTokenClick(wordEls, idx) {
+  function onStoryTokenClick(wordEls, idx, storyId) {
     const raws = wordEls.map(function (n) { return n.dataset.raw || n.textContent; });
     const resolved = resolveStoryGroup(wordEls, idx);
     const hit = resolved ? resolved.hit : null;
     const indices = resolved ? resolved.indices : [idx];
-    const key = hit ? storyGroupKey(hit, indices) : 'miss::' + normFa(stripFaPunctuation(raws[idx]));
+    const tokenIndex = (wordEls[idx] && wordEls[idx].dataset && wordEls[idx].dataset.tokenIndex) || '';
+    const override = storyOverrideFor(storyId, tokenIndex);
+    const keyHit = (hit && override) ? applyStoryOverrideToHit(hit, override) : hit;
+    const key = keyHit ? (storyGroupKey(keyHit, indices) + '::' + tokenIndex) : ('miss::' + normFa(stripFaPunctuation(raws[idx])) + '::' + tokenIndex);
     // Aynı gruba tekrar dokunmak kartı kapatır.
     if (storyPopoverEntryId === key && wordEls[idx].classList.contains('active')) {
       closeStoryPopover();
@@ -2396,45 +2605,147 @@
     }
     closeStoryPopover();
     if (hit) {
-      openStoryPopover(wordEls, indices, hit);
+      openStoryPopover(wordEls, indices, hit, raws, idx, { storyId: storyId, tokenIndex: tokenIndex });
     } else {
       const missId = 'miss::' + normFa(raws[idx]);
       openStoryPopover(wordEls, [idx], {
         missing: true, fa: raws[idx],
         entry: { id: missId, fa: raws[idx], tr: '', pron: '' },
-      });
+      }, raws, idx, { storyId: storyId, tokenIndex: tokenIndex });
     }
   }
+  function storyHitLabel(hit, primary) {
+    if (!hit) return '';
+    if (storyIsIzafeHit(hit)) return 'İzafe';
+    const indef = storyIndefLayer(hit.suffixChain);
+    if (indef) return "Belirsizlik (-ی) / 'Bir ...'";
+    if (hit.inflected && (hit.lemma || hit.tense || hit.source === 'verb')) return 'Fiil çekimi';
+    if (hit.suffix) return 'Ekli biçim';
+    if (primary && hit !== primary) return 'Sözlük anlamı';
+    return 'Sözlük kaydı';
+  }
 
-  function openStoryPopover(wordEls, indices, hit) {
+  function storyIsIzafeHit(hit) {
+    return !!(hit && (hit.izafe || (hit.suffixChain || []).some(function (c) { return c && c.kind === 'izafe'; })));
+  }
+
+  // Otomatik çözümleyicinin ürettiği dilbilgisi/ek notları. Rozetler ve
+  // anlamın altındaki notlar ayrı döner; admin formunda tek tek düzenlenir.
+  function storyAutoNotes(hit, wordEls, indices, raws, clickIdx) {
+    const badges = [];
+    const subnotes = [];
+    const empty = { badges: badges, subnotes: subnotes, all: [] };
+    if (!hit) return empty;
+    const entry = hit.entry || hit;
+    if (!!hit.missing || !entry.tr) return empty;
+    const inflected = !!hit.inflected;
+    const verb = isVerb(entry);
+    const indefLayer = storyIndefLayer(hit.suffixChain);
+    const isIzafe = storyIsIzafeHit(hit);
+    const firstMeaning = storyFirstMeaning(entry.tr);
+
+    if (hit.compound) {
+      badges.push('Birleşik fiil · mastar: ' + (entry.fa || hit.lemma));
+    } else if (isIzafe) {
+      const base = hit.base || stripFaPunctuation(entry.fa || '');
+      badges.push('İzafe Bağlantısı (-ye): Tamlama eki · Kök: ' + base);
+    } else if (hit.suffix) {
+      let note = storySuffixNote(hit.suffix, hit.base, entry.tr, hit.suffixChain);
+      if (indefLayer && storyYekBefore(wordEls, indices)) {
+        note += ' • Pekiştirilmiş belirsizlik (یک + ...)';
+      }
+      badges.push(note + (hit.separateSuffix ? ' · ayrı yazım' : ''));
+    } else if (inflected) {
+      const lemma = hit.lemma || (entry.fa || '');
+      const tense = hit.tense || '';
+      const tenseLabel = tense === 'past' ? 'Geçmiş zaman gövdesi / çekimli geçmiş' : (tense === 'pres' ? 'Geniş/şimdiki zaman gövdesi' : (tense === 'imp' ? 'Emir/çekimli form' : 'Çekimli form'));
+      let note = (lemma ? ('Mastar: ' + lemma + ' · ') : '') + tenseLabel;
+      const nextRaw = (raws && typeof clickIdx === 'number') ? (raws[indices[indices.length - 1] + 1] || '') : '';
+      if (nextRaw && isSentenceBoundaryToken(nextRaw)) note += ' · Cümle/yan cümle sonu: yüklem (fiil) olasılığı yüksek';
+      badges.push(note);
+    }
+
+    if (isIzafe) {
+      subnotes.push('Kök: ' + (hit.base || stripFaPunctuation(entry.fa || '')) + (entry.tr ? ' (' + firstMeaning + ')' : '') + ' + İzafe eki (-ye)');
+    } else if (indefLayer && !verb && firstMeaning) {
+      const gloss = !/\s/.test(firstMeaning) && /^[a-zçğıöşü]/.test(firstMeaning)
+        ? '(herhangi bir ' + firstMeaning + ') · ' : '';
+      subnotes.push(gloss + storyRootLabel(hit.base, entry.tr));
+    } else if (inflected && (hit.lemma || hit.source === 'verb' || verb)) {
+      const tenseLabel = hit.tense === 'past' ? 'Geçmiş zaman' : (hit.tense === 'pres' ? 'Geniş/şimdiki zaman' : 'Çekimli form');
+      subnotes.push(tenseLabel + (hit.lemma ? ' · Mastar: ' + hit.lemma : ''));
+    }
+    return { badges: badges, subnotes: subnotes, all: badges.concat(subnotes) };
+  }
+
+  // Admin override'ından gelen bağlı sözlük kaydı ve özel notlar.
+  function storyCustomNotesBlock(block, hit) {
+    const notes = (hit && Array.isArray(hit.customNotes)) ? hit.customNotes : [];
+    const linked = (hit && hit.entry) ? String(hit.entry.linkedFrom || '') : '';
+    if (linked) {
+      const line = el('div', 'story-word-linked');
+      line.appendChild(el('span', 'story-word-linked-label', 'Bağlı sözlük: '));
+      const fa = el('span', 'story-word-linked-fa', linked);
+      fa.setAttribute('dir', 'rtl');
+      line.appendChild(fa);
+      block.appendChild(line);
+    }
+    if (!notes.length) return;
+    const box = el('div', 'story-custom-notes');
+    notes.forEach(function (n) { box.appendChild(el('span', 'story-custom-note', n)); });
+    block.appendChild(box);
+  }
+
+  // Adminin "Diğer olası anlamlar" listesine eklediği alternatif.
+  function renderStoryCustomAlt(body, alt, primaryHit) {
+    const faText = String((alt && alt.fa) || (primaryHit && primaryHit.entry && primaryHit.entry.fa) || '').trim();
+    const trText = String((alt && alt.tr) || '').trim();
+    if (!faText && !trText) return;
+    const block = el('div', 'story-meaning-block alt');
+    block.appendChild(el('div', 'story-meaning-label', 'Diğer olası: Admin'));
+    const head = el('div', 'story-word-head');
+    const faWrap = el('div', 'story-word-fa-wrap');
+    if (faText) {
+      const fa = el('div', 'story-word-fa', faText);
+      fa.setAttribute('dir', 'rtl');
+      faWrap.appendChild(fa);
+    }
+    head.appendChild(faWrap);
+    block.appendChild(head);
+    if (trText) block.appendChild(el('div', 'story-word-tr', trText));
+    body.appendChild(block);
+  }
+
+  function renderStoryHitBody(body, hit, wordEls, indices, raws, clickIdx, opts) {
     const entry = hit.entry || hit;
     const missing = !!hit.missing || !entry.tr;
     const inflected = !!hit.inflected;
     const verb = !missing && isVerb(entry);
     const indefLayer = storyIndefLayer(hit.suffixChain);
-    const body = $('#storyWordBody');
-    if (!body) return;
-    body.innerHTML = '';
+    const isIzafe = storyIsIzafeHit(hit);
+    const hideAuto = !!hit.hideAutoNotes;
+    const auto = storyAutoNotes(hit, wordEls, indices, raws, clickIdx);
+    const showLabel = opts && opts.showLabel;
+    const label = opts && opts.label;
+
+    const block = el('div', 'story-meaning-block' + ((opts && opts.primary) ? ' primary' : ' alt'));
+    if (showLabel && label) block.appendChild(el('div', 'story-meaning-label', label));
+    if (hit.overridden && (opts && opts.primary)) block.appendChild(el('div', 'story-override-badge', '✎ Admin düzenlemesi'));
 
     const head = el('div', 'story-word-head');
     const faWrap = el('div', 'story-word-fa-wrap');
     const fa = el('div', 'story-word-fa', entry.fa || hit.fa || '');
     fa.setAttribute('dir', 'rtl');
     faWrap.appendChild(fa);
-    if (hit.compound) {
-      faWrap.appendChild(el('div', 'story-word-note', 'Birleşik fiil · mastar: ' + (entry.fa || hit.lemma)));
-    } else if (hit.suffix) {
-      let note = storySuffixNote(hit.suffix, hit.base, entry.tr, hit.suffixChain);
-      if (indefLayer && storyYekBefore(wordEls, indices)) {
-        note += ' • Pekiştirilmiş belirsizlik (یک + ...)';
-      }
-      faWrap.appendChild(el('div', 'story-word-note suffix-note', note + (hit.separateSuffix ? ' · ayrı yazım' : '')));
-    } else if (inflected) {
-      faWrap.appendChild(el('div', 'story-word-note', hit.lemma ? 'Çekimli form · mastar: ' + hit.lemma : 'Çekimli form · mastar anlamı'));
+
+    if (!hideAuto) {
+      auto.badges.forEach(function (note) {
+        faWrap.appendChild(el('div', 'story-word-note' + ((isIzafe || hit.suffix) ? ' suffix-note' : ''), note));
+      });
     }
     head.appendChild(faWrap);
 
-    if (!missing) {
+    if (!missing && !hit.noFav) {
       const fav = el('button', 'mini-btn fav-btn story-word-fav' + (favorites.includes(entry.id) ? ' active' : ''), favorites.includes(entry.id) ? '★ Favorilerde' : '☆ Favoriye ekle');
       fav.type = 'button';
       fav.title = favorites.includes(entry.id) ? 'Favoriden çıkar' : 'Favoriye ekle';
@@ -2448,10 +2759,10 @@
       });
       head.appendChild(fav);
     }
-    body.appendChild(head);
+    block.appendChild(head);
 
     if (missing) {
-      body.appendChild(el('div', 'story-word-missing', hit.lemma ? 'Mastar sözlükte yok: ' + hit.lemma : 'Bu kelime henüz sözlükte yok.'));
+      block.appendChild(el('div', 'story-word-missing', hit.lemma ? 'Mastar sözlükte yok: ' + hit.lemma : 'Bu kelime henüz sözlükte yok.'));
       const actions = el('div', 'story-word-actions');
       const addBtn = el('button', 'primary-btn', 'Kelime öner / ekle');
       addBtn.type = 'button';
@@ -2460,49 +2771,605 @@
         openMissingWordPrompt(entry.fa || hit.fa || '');
       });
       actions.appendChild(addBtn);
-      body.appendChild(actions);
+      block.appendChild(actions);
+      storyCustomNotesBlock(block, hit);
+      body.appendChild(block);
+      return;
+    }
+
+    if (entry.pron) block.appendChild(el('div', 'story-word-pron', entry.pron));
+    const firstMeaning = storyFirstMeaning(entry.tr);
+
+    if (hideAuto) {
+      block.appendChild(el('div', 'story-word-tr', entry.tr || ''));
+    } else if (isIzafe) {
+      block.appendChild(el('div', 'story-word-tr', entry.tr || firstMeaning || (hit.base || '')));
+    } else if (indefLayer && !verb && firstMeaning) {
+      block.appendChild(el('div', 'story-word-tr', storyIndefiniteMeaning(entry.tr)));
     } else {
-      if (entry.pron) body.appendChild(el('div', 'story-word-pron', entry.pron));
-      const firstMeaning = storyFirstMeaning(entry.tr);
-      if (indefLayer && !verb && firstMeaning) {
-        // Belirsizlik eki: ana anlam "Bir ..." olarak, köküyle birlikte gösterilir.
-        body.appendChild(el('div', 'story-word-tr', storyIndefiniteMeaning(entry.tr)));
-        const gloss = !/\s/.test(firstMeaning) && /^[a-zçğıöşü]/.test(firstMeaning)
-          ? '(herhangi bir ' + firstMeaning + ') · ' : '';
-        body.appendChild(el('div', 'story-word-subnote', gloss + storyRootLabel(hit.base, entry.tr)));
-      } else {
-        body.appendChild(el('div', 'story-word-tr', entry.tr));
+      block.appendChild(el('div', 'story-word-tr', entry.tr || ''));
+    }
+    if (!hideAuto) {
+      auto.subnotes.forEach(function (note) { block.appendChild(el('div', 'story-word-subnote', note)); });
+    }
+    storyCustomNotesBlock(block, hit);
+
+    if (entry.exFa) {
+      const ex = el('div', 'example');
+      const exFa = el('div', 'ex-fa', entry.exFa);
+      exFa.setAttribute('dir', 'rtl');
+      ex.appendChild(exFa);
+      if (entry.exTr) ex.appendChild(el('div', 'ex-tr', entry.exTr));
+      block.appendChild(ex);
+    }
+
+    const actions = el('div', 'story-word-actions');
+    if (verb || isVerb(entry)) {
+      const openBtn = el('button', 'ghost-btn', 'Sözlükte aç');
+      openBtn.type = 'button';
+      openBtn.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        closeStoryPopover();
+        openDictionaryEntry(entry);
+      });
+      actions.appendChild(openBtn);
+    }
+    if (actions.childNodes.length) block.appendChild(actions);
+
+    body.appendChild(block);
+  }
+
+  function getStoryById(id) {
+    return (STORIES || []).find(function (s) { return String(s.id) === String(id); }) || null;
+  }
+  function storyOverrideFor(storyId, tokenIndex) {
+    const story = getStoryById(storyId);
+    if (!story || !story.wordOverrides || !tokenIndex) return null;
+    return story.wordOverrides[tokenIndex] || null;
+  }
+  function applyStoryOverrideToHit(hit, override) {
+    if (!hit || !override) return hit;
+    const baseEntry = (hit.entry && typeof hit.entry === 'object') ? Object.assign({}, hit.entry) : { fa: hit.fa || '', tr: '', pron: '' };
+    let entry = baseEntry;
+    const linked = override.linkedDictId
+      ? pool.find(function (e) { return String(e.id) === String(override.linkedDictId); })
+      : null;
+    if (linked) {
+      entry = Object.assign({}, linked, { fa: baseEntry.fa || linked.fa, linkedFrom: linked.fa || '' });
+    } else if (override.linkedFa) {
+      entry.linkedFrom = override.linkedFa;
+    }
+    if (String(override.customTr || '').trim()) {
+      entry.tr = String(override.customTr).trim();
+    }
+    const out = Object.assign({}, hit, { entry: entry, overridden: true });
+    // Admin bir karşılık girdiyse "sözlükte yok" durumu artık geçerli değildir.
+    if (String(entry.tr || '').trim()) out.missing = false;
+    if (override.hideAutoNotes) out.hideAutoNotes = true;
+    if (Array.isArray(override.customNotes)) out.customNotes = override.customNotes.slice();
+    // "Diğer olası" blokları: admin isterse otomatikleri gizler, kendi eklediklerini gösterir.
+    if (override.hideAutoAlts) out.alts = [];
+    if (Array.isArray(override.customAlts)) out.customAlts = override.customAlts.map(function (a) { return { fa: a.fa || '', tr: a.tr || '' }; });
+    return out;
+  }
+
+  function findDictEntryById(id) {
+    return pool.find(function (e) { return String(e.id) === String(id); }) || null;
+  }
+
+  // Manuel düzenlemeyi yerel listelere hemen yansıtır; bir sonraki bulut
+  // senkronunda Firestore'daki gerçek kayıt aynı sonucu verir.
+  function applyStoryOverrideLocally(storyId, tokenIndex, override) {
+    const patch = function (s) {
+      if (String(s.id) !== String(storyId)) return s;
+      const copy = Object.assign({}, s);
+      const map = Object.assign({}, copy.wordOverrides || {});
+      if (override) map[tokenIndex] = override;
+      else delete map[tokenIndex];
+      if (Object.keys(map).length) copy.wordOverrides = map;
+      else delete copy.wordOverrides;
+      return copy;
+    };
+    let inCloud = false;
+    cloudStories = cloudStories.map(function (s) {
+      if (String(s.id) !== String(storyId)) return s;
+      inCloud = true;
+      return patch(s);
+    });
+    if (inCloud) save('fatr.stories.v1', cloudStories);
+    // Gömülü hikâye: yerel kopya güncellenir; kalıcı kayıt Firestore'dan geri gelir.
+    for (let i = 0; i < BUNDLED_STORIES.length; i++) {
+      if (String(BUNDLED_STORIES[i].id) === String(storyId)) BUNDLED_STORIES[i] = patch(BUNDLED_STORIES[i]);
+    }
+    STORIES = mergeStories(cloudStories, BUNDLED_STORIES);
+    storySig = storySignature(STORIES);
+  }
+
+  function reopenStoryPopover(ctx) {
+    if (!ctx) return;
+    openStoryPopover(ctx.wordEls, ctx.indices, ctx.rawHit, ctx.raws, ctx.clickIdx, {
+      storyId: ctx.storyId,
+      tokenIndex: ctx.tokenIndex,
+    });
+  }
+
+  function searchPoolForOverride(query, limit) {
+    const q = String(query || '').trim();
+    if (!q) return [];
+    const nqFa = normFa(q);
+    const nqTr = normTr(q);
+    const scored = [];
+    for (let i = 0; i < pool.length; i++) {
+      const e = pool[i];
+      let score = 0;
+      if (e.nfa === nqFa || e.ntr === nqTr) score = 120;
+      else if (e.nfa.indexOf(nqFa) === 0 || e.ntr.indexOf(nqTr) === 0) score = 90;
+      else if (e.nfa.indexOf(nqFa) !== -1 || e.ntr.indexOf(nqTr) !== -1) score = 70;
+      if (!score) continue;
+      score += Math.max(0, 20 - Math.min(20, e.nfa.length));
+      scored.push({ e: e, s: score });
+    }
+    return scored
+      .sort(function (a, b) { return b.s - a.s || a.e.fa.localeCompare(b.e.fa, 'tr'); })
+      .slice(0, limit || 8)
+      .map(function (x) { return x.e; });
+  }
+
+  // Yalnızca yönetici oturumu açıkken kelime kartına eklenen manuel
+  // düzenleme formu: sözlükten bağlama, Türkçe karşılık ve not yönetimi.
+  function renderStoryOverrideEditor(body, ctx) {
+    const existing = ctx.override || null;
+    const wrap = el('div', 'story-override');
+    const head = el('div', 'story-override-head');
+    head.appendChild(el('span', 'admin-badge', 'Admin'));
+    const toggle = el('button', 'story-override-toggle', existing ? '✎ Kelimeyi Düzenle (Admin) · düzenleme var' : '✎ Kelimeyi Düzenle (Admin)');
+    toggle.type = 'button';
+    toggle.setAttribute('aria-expanded', 'false');
+    head.appendChild(toggle);
+    wrap.appendChild(head);
+
+    const form = el('div', 'story-override-form');
+    form.hidden = true;
+    wrap.appendChild(form);
+    toggle.addEventListener('click', function () {
+      form.hidden = !form.hidden;
+      toggle.setAttribute('aria-expanded', form.hidden ? 'false' : 'true');
+      if (!form.hidden) {
+        const first = form.querySelector('input, textarea');
+        if (first) setTimeout(function () { first.focus(); }, 30);
       }
-      if (entry.exFa) {
-        const ex = el('div', 'example');
-        const exFa = el('div', 'ex-fa', entry.exFa);
-        exFa.setAttribute('dir', 'rtl');
-        ex.appendChild(exFa);
-        if (entry.exTr) ex.appendChild(el('div', 'ex-tr', entry.exTr));
-        body.appendChild(ex);
+    });
+
+    const autoNotes = storyAutoNotes(ctx.rawHit, ctx.wordEls, ctx.indices, ctx.raws, ctx.clickIdx).all;
+    let hideAuto = !!(existing && existing.hideAutoNotes);
+    let materializedRows = [];
+    let customRows = (existing && Array.isArray(existing.customNotes)) ? existing.customNotes.slice() : [];
+    let linked = (existing && existing.linkedDictId) ? findDictEntryById(existing.linkedDictId) : null;
+    let linkedFa = (existing && existing.linkedFa) ? existing.linkedFa : (linked ? linked.fa : '');
+    let hideAutoAlts = !!(existing && existing.hideAutoAlts);
+    let materializedAlts = [];
+    let customAlts = (existing && Array.isArray(existing.customAlts))
+      ? existing.customAlts.map(function (a) { return { fa: String(a.fa || ''), tr: String(a.tr || '') }; })
+      : [];
+    const autoAltHits = (ctx.rawHit && Array.isArray(ctx.rawHit.alts)) ? ctx.rawHit.alts : [];
+    const autoAltRows = autoAltHits.map(function (h) {
+      const e = h.entry || {};
+      return { fa: String(e.fa || ''), tr: String(e.tr || ''), label: storyHitLabel(h) };
+    });
+
+    /* ---- Sözlükten ara ve bağla ---- */
+    const linkField = el('div', 'ov-field');
+    linkField.appendChild(el('div', 'ov-label', 'Sözlükten ara ve bağla'));
+    const searchInput = el('input', 'ov-search');
+    searchInput.type = 'search';
+    searchInput.placeholder = 'Farsça veya Türkçe ara (örn. مردن, در)';
+    searchInput.autocomplete = 'off';
+    linkField.appendChild(searchInput);
+    const resultsBox = el('div', 'ov-results');
+    linkField.appendChild(resultsBox);
+    const linkedBox = el('div', 'ov-linked');
+    linkField.appendChild(linkedBox);
+
+    function renderLinked() {
+      linkedBox.innerHTML = '';
+      const faText = linked ? linked.fa : linkedFa;
+      if (!faText) { linkedBox.hidden = true; return; }
+      linkedBox.hidden = false;
+      linkedBox.appendChild(el('span', 'ov-linked-label', 'Bağlı: '));
+      const fa = el('span', 'ov-linked-fa', faText);
+      fa.setAttribute('dir', 'rtl');
+      linkedBox.appendChild(fa);
+      if (linked && linked.tr) linkedBox.appendChild(el('span', 'ov-linked-tr', ' · ' + linked.tr));
+      const rm = el('button', 'ov-note-del', '×');
+      rm.type = 'button';
+      rm.title = 'Bağlantıyı kaldır';
+      rm.addEventListener('click', function () {
+        linked = null;
+        linkedFa = '';
+        renderLinked();
+      });
+      linkedBox.appendChild(rm);
+    }
+    renderLinked();
+
+    let searchTimer = null;
+    function runOverrideSearch() {
+      const list = searchPoolForOverride(searchInput.value, 8);
+      resultsBox.innerHTML = '';
+      if (!list.length) {
+        if (String(searchInput.value || '').trim()) resultsBox.appendChild(el('div', 'ov-empty', 'Eşleşen kayıt yok.'));
+        return;
       }
-      if (verb) {
-        const actions = el('div', 'story-word-actions');
-        const openBtn = el('button', 'ghost-btn', 'Sözlükte aç');
-        openBtn.type = 'button';
-        openBtn.addEventListener('click', function (ev) {
-          ev.stopPropagation();
-          closeStoryPopover();
-          openDictionaryEntry(entry);
+      list.forEach(function (e) {
+        const row = el('button', 'ov-result');
+        row.type = 'button';
+        const fa = el('span', 'ov-result-fa', e.fa);
+        fa.setAttribute('dir', 'rtl');
+        row.appendChild(fa);
+        row.appendChild(el('span', 'ov-result-tr', e.tr || ''));
+        row.addEventListener('click', function () {
+          linked = e;
+          linkedFa = e.fa;
+          customTrInput.value = e.tr || '';
+          searchInput.value = '';
+          resultsBox.innerHTML = '';
+          renderLinked();
         });
-        actions.appendChild(openBtn);
-        body.appendChild(actions);
+        resultsBox.appendChild(row);
+      });
+    }
+    searchInput.addEventListener('input', function () {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(runOverrideSearch, 160);
+    });
+
+    /* ---- Türkçe karşılık ---- */
+    const trField = el('label', 'ov-field');
+    trField.appendChild(el('span', 'ov-label', 'Türkçe karşılığı'));
+    const customTrInput = el('textarea', 'ov-custom-tr');
+    customTrInput.rows = 2;
+    customTrInput.placeholder = 'Bu cümledeki tam Türkçe karşılık…';
+    customTrInput.value = existing && existing.customTr
+      ? existing.customTr
+      : String((ctx.hit && ctx.hit.entry && ctx.hit.entry.tr) || '');
+    trField.appendChild(customTrInput);
+
+    /* ---- Ek bilgi ve not yönetimi ---- */
+    const notesField = el('div', 'ov-field');
+    notesField.appendChild(el('div', 'ov-label', 'Ek bilgi ve notlar'));
+    const hideRow = el('label', 'ov-hide-auto');
+    const hideCb = el('input');
+    hideCb.type = 'checkbox';
+    hideCb.checked = hideAuto;
+    hideRow.append(hideCb, document.createTextNode(' Otomatik dilbilgisi/ek notlarını gizle'));
+    notesField.appendChild(hideRow);
+
+    const noteList = el('div', 'ov-note-list');
+    notesField.appendChild(noteList);
+    const addNoteBtn = el('button', 'ov-add-note', '+ Yeni not ekle');
+    addNoteBtn.type = 'button';
+    notesField.appendChild(addNoteBtn);
+    notesField.appendChild(el('p', 'ov-hint', 'Otomatik bir notu düzenler veya silersen otomatik notlar gizlenir; kalanlar özel not olarak kaydedilir.'));
+
+    function currentVisibleTexts() {
+      return Array.from(noteList.querySelectorAll('.ov-note-input')).map(function (n) { return String(n.value || ''); });
+    }
+
+    // Ekranda yazılmış ama henüz state'e işlenmemiş not metinlerini topla.
+    function syncFromDom() {
+      const values = currentVisibleTexts();
+      if (hideAuto) {
+        const matCount = materializedRows.length;
+        materializedRows = values.slice(0, matCount);
+        customRows = values.slice(matCount);
+      } else {
+        customRows = values.slice(autoNotes.length);
       }
+    }
+
+    function renderNotes() {
+      noteList.innerHTML = '';
+      const visibleAuto = hideAuto ? materializedRows : autoNotes;
+      const items = visibleAuto.map(function (text, i) {
+        return { text: text, source: hideAuto ? 'materialized' : 'auto', index: i };
+      }).concat(customRows.map(function (text, i) {
+        return { text: text, source: 'custom', index: i };
+      }));
+      if (!items.length) { noteList.appendChild(el('div', 'ov-empty', 'Not yok. Otomatik not üretilmediyse aşağıdan ekleyebilirsin.')); return; }
+      items.forEach(function (item) {
+        const row = el('div', 'ov-note ' + (item.source === 'custom' ? 'custom' : 'auto'));
+        const input = el('input', 'ov-note-input');
+        input.value = item.text;
+        input.placeholder = 'Not metni';
+        const tag = el('span', 'ov-note-tag', item.source === 'custom' ? 'Özel' : (item.source === 'materialized' ? 'Otomatik → özel' : 'Otomatik'));
+        const del = el('button', 'ov-note-del', '×');
+        del.type = 'button';
+        del.title = 'Notu sil';
+        input.addEventListener('change', function () {
+          if (item.source === 'custom') {
+            customRows[item.index] = input.value;
+            return;
+          }
+          syncFromDom();
+          const values = currentVisibleTexts();
+          values[item.index] = input.value;
+          materializedRows = values.slice(0, visibleAuto.length);
+          hideAuto = true;
+          hideCb.checked = true;
+          renderNotes();
+        });
+        del.addEventListener('click', function () {
+          syncFromDom();
+          if (item.source === 'custom') {
+            customRows.splice(item.index, 1);
+          } else {
+            const autoPart = currentVisibleTexts().slice(0, visibleAuto.length);
+            autoPart.splice(item.index, 1);
+            materializedRows = autoPart;
+            hideAuto = true;
+            hideCb.checked = true;
+          }
+          renderNotes();
+        });
+        row.append(input, tag, del);
+        noteList.appendChild(row);
+      });
+    }
+    renderNotes();
+
+    hideCb.addEventListener('change', function () {
+      syncFromDom();
+      hideAuto = !!hideCb.checked;
+      if (!hideAuto) materializedRows = [];
+      renderNotes();
+    });
+    addNoteBtn.addEventListener('click', function () {
+      syncFromDom();
+      customRows.push('');
+      renderNotes();
+      const inputs = noteList.querySelectorAll('.ov-note-input');
+      if (inputs.length) inputs[inputs.length - 1].focus();
+    });
+
+    /* ---- Diğer olası anlamlar ---- */
+    const altsField = el('div', 'ov-field');
+    altsField.appendChild(el('div', 'ov-label', 'Diğer olası anlamlar'));
+    const hideAltsRow = el('label', 'ov-hide-auto');
+    const hideAltsCb = el('input');
+    hideAltsCb.type = 'checkbox';
+    hideAltsCb.checked = hideAutoAlts;
+    hideAltsRow.append(hideAltsCb, document.createTextNode(' Otomatik alternatifleri gizle'));
+    altsField.appendChild(hideAltsRow);
+    const altList = el('div', 'ov-note-list');
+    altsField.appendChild(altList);
+    const addAltBtn = el('button', 'ov-add-note', '+ Alternatif ekle');
+    addAltBtn.type = 'button';
+    altsField.appendChild(addAltBtn);
+    altsField.appendChild(el('p', 'ov-hint', 'Alternatifler kelime kartında ayrıca "Diğer olası" olarak gösterilir.'));
+
+    function currentAltValues() {
+      return Array.from(altList.querySelectorAll('.ov-alt')).map(function (row) {
+        const faInput = row.querySelector('.ov-alt-fa');
+        const trInput = row.querySelector('.ov-alt-tr');
+        return { fa: String((faInput && faInput.value) || ''), tr: String((trInput && trInput.value) || '') };
+      });
+    }
+
+    function syncAltsFromDom() {
+      const values = currentAltValues();
+      if (hideAutoAlts) {
+        const matCount = materializedAlts.length;
+        materializedAlts = values.slice(0, matCount);
+        customAlts = values.slice(matCount);
+      } else {
+        customAlts = values.slice(autoAltRows.length);
+      }
+    }
+
+    function renderAlts() {
+      altList.innerHTML = '';
+      const rows = [];
+      if (hideAutoAlts) {
+        materializedAlts.forEach(function (a, i) { rows.push({ source: 'materialized', index: i, fa: a.fa, tr: a.tr, label: 'Otomatik → özel' }); });
+      } else {
+        autoAltRows.forEach(function (a, i) { rows.push({ source: 'auto', index: i, fa: a.fa, tr: a.tr, label: 'Otomatik · ' + a.label }); });
+      }
+      customAlts.forEach(function (a, i) { rows.push({ source: 'custom', index: i, fa: a.fa, tr: a.tr, label: 'Özel' }); });
+      if (!rows.length) { altList.appendChild(el('div', 'ov-empty', 'Alternatif yok.')); return; }
+      rows.forEach(function (item) {
+        const row = el('div', 'ov-alt');
+        const faInput = el('input', 'ov-alt-fa');
+        faInput.value = item.fa;
+        faInput.placeholder = 'Farsça';
+        faInput.setAttribute('dir', 'rtl');
+        const trInput = el('input', 'ov-alt-tr');
+        trInput.value = item.tr;
+        trInput.placeholder = 'Türkçe karşılık';
+        const tag = el('span', 'ov-note-tag', item.label);
+        const del = el('button', 'ov-note-del', '×');
+        del.type = 'button';
+        del.title = 'Alternatifi sil';
+        const update = function () { syncAltsFromDom(); };
+        faInput.addEventListener('input', update);
+        trInput.addEventListener('input', update);
+        if (item.source === 'auto') {
+          // Otomatik alternatif düzenlenirse kalan otomatiklerle birlikte özel
+          // kayda dönüştürülür; böylece metin değişikliği kalıcı olur.
+          const materialize = function () {
+            const values = currentAltValues();
+            materializedAlts = values.slice(0, autoAltRows.length);
+            customAlts = values.slice(autoAltRows.length);
+            hideAutoAlts = true;
+            hideAltsCb.checked = true;
+            renderAlts();
+          };
+          faInput.addEventListener('change', materialize);
+          trInput.addEventListener('change', materialize);
+        }
+        del.addEventListener('click', function () {
+          syncAltsFromDom();
+          if (item.source === 'custom') {
+            customAlts.splice(item.index, 1);
+          } else {
+            const values = currentAltValues();
+            const autoCount = hideAutoAlts ? materializedAlts.length : autoAltRows.length;
+            const autoPart = values.slice(0, autoCount);
+            const customPart = values.slice(autoCount);
+            autoPart.splice(item.index, 1);
+            materializedAlts = autoPart;
+            customAlts = customPart;
+            hideAutoAlts = true;
+            hideAltsCb.checked = true;
+          }
+          renderAlts();
+        });
+        row.append(faInput, trInput, tag, del);
+        altList.appendChild(row);
+      });
+    }
+    renderAlts();
+
+    hideAltsCb.addEventListener('change', function () {
+      syncAltsFromDom();
+      hideAutoAlts = !!hideAltsCb.checked;
+      if (!hideAutoAlts) materializedAlts = [];
+      renderAlts();
+    });
+    addAltBtn.addEventListener('click', function () {
+      syncAltsFromDom();
+      const surface = (ctx.hit && ctx.hit.entry && ctx.hit.entry.fa) || '';
+      customAlts.push({ fa: surface, tr: '' });
+      renderAlts();
+      const rows = altList.querySelectorAll('.ov-alt');
+      const last = rows[rows.length - 1];
+      if (last) last.querySelector('.ov-alt-tr').focus();
+    });
+
+    /* ---- Kaydet / sıfırla ---- */
+    const actions = el('div', 'ov-actions');
+    const saveBtn = el('button', 'primary-btn ov-save', 'Kaydet');
+    saveBtn.type = 'button';
+    const resetBtn = el('button', 'ghost-btn ov-reset', 'Otomatik Çözümlemeye Geri Dön (Override Sil)');
+    resetBtn.type = 'button';
+    resetBtn.hidden = !existing;
+    actions.append(saveBtn, resetBtn);
+    const formMsg = el('p', 'ov-msg');
+    formMsg.setAttribute('role', 'status');
+
+    function collectOverride() {
+      // Notları DOM'dan oku: kullanıcı yazıp odaktan çıkmadan Kaydet'e basarsa
+      // son metin de kayda girsin.
+      const rows = Array.from(noteList.querySelectorAll('.ov-note .ov-note-input'));
+      const autoCount = hideAuto ? materializedRows.length : autoNotes.length;
+      const notes = [];
+      rows.forEach(function (input, i) {
+        const value = String(input.value || '').trim();
+        if (!value) return;
+        // Otomatik satırlar yalnızca gizleme açıkken özel not gibi kaydedilir.
+        if (i < autoCount && !hideAuto) return;
+        notes.push(value);
+      });
+      // Otomatik bir alternatif düzenlenmişse (change olayı henüz çalışmadan
+      // Kaydet'e basılmışsa) onu da özel kayda dönüştürerek kaydet.
+      if (!hideAutoAlts) {
+        const values = currentAltValues();
+        const autoPart = values.slice(0, autoAltRows.length);
+        const edited = autoPart.some(function (a, i) {
+          return a.fa !== autoAltRows[i].fa || a.tr !== autoAltRows[i].tr;
+        });
+        if (edited) {
+          materializedAlts = autoPart;
+          customAlts = values.slice(autoAltRows.length);
+          hideAutoAlts = true;
+        }
+      }
+      syncAltsFromDom();
+      const altValues = (hideAutoAlts ? materializedAlts.concat(customAlts) : customAlts)
+        .map(function (a) { return { fa: String(a.fa || '').trim(), tr: String(a.tr || '').trim() }; })
+        .filter(function (a) { return a.fa || a.tr; });
+      return cleanStoryWordOverride({
+        customTr: customTrInput.value,
+        linkedDictId: linked ? linked.id : '',
+        linkedFa: linked ? linked.fa : linkedFa,
+        customNotes: notes,
+        hideAutoNotes: hideAuto,
+        customAlts: altValues,
+        hideAutoAlts: hideAutoAlts,
+      });
+    }
+
+    function persist(next) {
+      if (!window.AppCloud || typeof AppCloud.saveStoryWordOverride !== 'function') {
+        formMsg.textContent = 'Bulut bağlantısı hazır değil.';
+        return;
+      }
+      saveBtn.disabled = true;
+      resetBtn.disabled = true;
+      formMsg.textContent = 'Kaydediliyor…';
+      let request;
+      try {
+        request = AppCloud.saveStoryWordOverride(ctx.storyId, ctx.tokenIndex, next);
+      } catch (e) {
+        formMsg.textContent = friendlyCloudError(e, 'Kaydedilemedi');
+        saveBtn.disabled = false;
+        resetBtn.disabled = false;
+        return;
+      }
+      Promise.resolve(request).then(function (res) {
+        const saved = (res && Object.prototype.hasOwnProperty.call(res, 'override')) ? res.override : next;
+        applyStoryOverrideLocally(ctx.storyId, ctx.tokenIndex, saved);
+        toast(saved ? 'Kelime düzenlemesi kaydedildi' : 'Otomatik çözümlemeye dönüldü');
+        reopenStoryPopover(ctx);
+      }).catch(function (e) {
+        formMsg.textContent = friendlyCloudError(e, 'Kaydedilemedi');
+        saveBtn.disabled = false;
+        resetBtn.disabled = false;
+      });
+    }
+
+    saveBtn.addEventListener('click', function () { persist(collectOverride()); });
+    resetBtn.addEventListener('click', function () { persist(null); });
+
+    form.append(linkField, trField, notesField, altsField, actions, formMsg);
+    body.appendChild(wrap);
+  }
+
+  function openStoryPopover(wordEls, indices, hit, raws, clickIdx, ctx) {
+    const body = $('#storyWordBody');
+    if (!body) return;
+    body.innerHTML = '';
+    const storyId = ctx && ctx.storyId ? ctx.storyId : ((wordEls[clickIdx] && wordEls[clickIdx].dataset && wordEls[clickIdx].dataset.storyId) || openStoryId);
+    const tokenIndex = ctx && ctx.tokenIndex ? ctx.tokenIndex : ((wordEls[clickIdx] && wordEls[clickIdx].dataset && wordEls[clickIdx].dataset.tokenIndex) || '');
+    const override = storyOverrideFor(storyId, tokenIndex);
+    const baseHit = override ? applyStoryOverrideToHit(hit, override) : hit;
+    const alts = Array.isArray(baseHit && baseHit.alts) ? baseHit.alts : [];
+    const allHits = [baseHit].concat(alts);
+
+    allHits.forEach(function (h, i) {
+      renderStoryHitBody(body, h, wordEls, indices, raws, clickIdx, {
+        primary: i === 0,
+        showLabel: allHits.length > 1,
+        label: (i === 0 ? 'Birincil: ' : 'Diğer olası: ') + storyHitLabel(h, baseHit),
+        storyId: storyId,
+        tokenIndex: tokenIndex,
+        override: override,
+      });
+    });
+
+    const customAlts = Array.isArray(baseHit && baseHit.customAlts) ? baseHit.customAlts : [];
+    customAlts.forEach(function (alt) { renderStoryCustomAlt(body, alt, baseHit); });
+
+    if (readingAdminOn() && storyId && tokenIndex) {
+      renderStoryOverrideEditor(body, { storyId: storyId, tokenIndex: tokenIndex, hit: baseHit, rawHit: hit, override: override, wordEls: wordEls, indices: indices, raws: raws, clickIdx: clickIdx });
     }
 
     wordEls.forEach(function (n) { n.classList.remove('active'); });
     indices.forEach(function (k) { if (wordEls[k]) wordEls[k].classList.add('active'); });
     storyPopover = null;
-    storyPopoverEntryId = storyGroupKey(hit, indices);
+    storyPopoverEntryId = (storyGroupKey(baseHit, indices) + '::' + tokenIndex);
     openSheet('storyWordSheet');
   }
-
-  function renderStoryFa(text) {
+  function renderStoryFa(text, tokenCounter, storyId) {
     const frag = document.createDocumentFragment();
     const src = String(text || '');
     const wordEls = [];
@@ -2513,13 +3380,17 @@
       if (m.index > last) frag.appendChild(document.createTextNode(src.slice(last, m.index)));
       const raw = m[0];
       const hit = lookupFaWord(raw);
+      const tokenIndex = 'token_' + ((tokenCounter && typeof tokenCounter.n === 'number') ? tokenCounter.n : 0);
+      if (tokenCounter) tokenCounter.n++;
       const cls = 'story-token'
         + (hit ? (hit.inflected ? ' inflected' : '') + (hit.suffix ? ' suffixed' : '') : ' missing');
       const btn = el('button', cls, raw);
       btn.type = 'button';
       btn.setAttribute('dir', 'rtl');
       btn.dataset.raw = raw;
-      // Sözcükler arası gerçek boşluk: ayrı yazılmış ekleri (کتاب های) bağlamak için.
+      btn.dataset.tokenIndex = tokenIndex;
+      if (storyId) btn.dataset.storyId = String(storyId);
+      // Söz-cükler arası gerçek boşluk: ayrı yazılmış ekleri (كتاب را) bağlamak için.
       btn.dataset.gap = src.slice(last, m.index);
       if (hit && hit.entry) btn.dataset.wordId = hit.entry.id;
       const idx = wordEls.length;
@@ -2528,7 +3399,7 @@
         ev.preventDefault();
         ev.stopPropagation();
         // Kelimeye dokununca cümle değişmez, hikaye kapanmaz; sözlük kartı açılır.
-        onStoryTokenClick(wordEls, idx);
+        onStoryTokenClick(wordEls, idx, storyId);
       });
       frag.appendChild(btn);
       last = m.index + raw.length;
@@ -2777,6 +3648,7 @@
         const prose = el('p', 'story-prose');
         prose.setAttribute('dir', 'rtl');
         const pairs = alignStorySentences(story.fa, story.tr);
+        const tokenCounter = { n: 0 };
         pairs.forEach(function (pair, idx) {
           const sentence = el('span', 'story-sentence-inline');
           // Cümle toggle kaldırıldı: Farsça sabit, Türkçe sadece anahtarla.
@@ -2784,7 +3656,7 @@
           else sentence.classList.add('no-tr');
           const faLine = el('span', 'story-sentence-fa-inline');
           faLine.setAttribute('dir', 'rtl');
-          faLine.appendChild(renderStoryFa(pair.fa, sentence));
+          faLine.appendChild(renderStoryFa(pair.fa, tokenCounter, story.id));
           sentence.appendChild(faLine);
           if (pair.tr) {
             const trLine = el('span', 'story-sentence-tr-inline', pair.tr);
@@ -5294,6 +6166,7 @@
       $('#storyMsg').textContent = 'Bu işlem için yönetici girişi gerekli.';
       return;
     }
+    const existingStory = editingStoryId ? getStoryById(editingStoryId) : null;
     const data = {
       id: editingStoryId || ('hikaye_' + Date.now()),
       level: ($('#storyLevel').value || 'kolay').trim(),
@@ -5303,9 +6176,14 @@
       tr: $('#storyTr').value.trim(),
       pron: $('#storyPron').value.trim(),
     };
+    // Hikâye düzenlenirken kelime bazlı admin düzenlemeleri korunur.
+    if (existingStory && existingStory.wordOverrides) data.wordOverrides = existingStory.wordOverrides;
     if (!data.titleFa && !data.titleTr && !data.fa && !data.tr) {
       $('#storyMsg').textContent = 'En az bir başlık veya metin gir.';
       return;
+    }
+    if (existingStory && existingStory.wordOverrides && existingStory.fa !== data.fa) {
+      if (!confirm('Farsça metin değişti. Kelime konumları kayacağı için mevcut manuel kelime düzenlemeleri yanlış kelimelere denk gelebilir. Yine de kaydedilsin mi?')) return;
     }
     $('#storyMsg').textContent = 'Kaydediliyor…';
     try {
@@ -5849,4 +6727,6 @@
     if (!window.AppCloud || !AppCloud.isReady()) return;
     syncCloud(false);
   }, 15000);
+
+
 })();

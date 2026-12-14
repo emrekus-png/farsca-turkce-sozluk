@@ -842,6 +842,10 @@ main { flex: 1; padding: 0 16px 16px; }
 .story-word-subnote { color: var(--muted); font-size: .85rem; margin-top: 4px; overflow-wrap: anywhere; }
 .story-word-missing { color: var(--muted); font-size: .9rem; line-height: 1.5; font-style: italic; }
 .story-word-actions { margin-top: 12px; display: flex; gap: 8px; flex-wrap: wrap; }
+.story-meaning-block { padding: 10px 0; border-bottom: 1px dashed var(--line, #d8d8d8); }
+.story-meaning-block:last-child { border-bottom: none; padding-bottom: 0; }
+.story-meaning-block.primary { padding-top: 0; }
+.story-meaning-label { font-size: .72rem; font-weight: 700; letter-spacing: .02em; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
 .story-word-fav {
   flex: 0 0 auto;
   width: auto; height: auto; min-height: 34px;
@@ -850,4 +854,93 @@ main { flex: 1; padding: 0 16px 16px; }
   display: inline-flex; align-items: center; justify-content: center; gap: 5px;
   font-size: .8rem; font-weight: 700; line-height: 1;
   white-space: nowrap; max-width: 100%;
+}
+
+/* Admin: manuel kelime geçersiz kılma (token override) */
+.story-override { margin-top: 14px; border-top: 1px dashed var(--line, #d8d8d8); padding-top: 12px; }
+.story-override-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.admin-badge {
+  display: inline-block; font-size: .64rem; font-weight: 800; letter-spacing: .04em;
+  text-transform: uppercase; color: #fff; background: var(--danger);
+  border-radius: 999px; padding: 3px 8px;
+}
+.story-override-toggle {
+  flex: 1 1 auto; min-height: 36px; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--surface); color: var(--text); font: inherit; font-size: .8rem;
+  font-weight: 700; padding: 7px 12px; text-align: left;
+}
+.story-override-toggle:active { opacity: .7; }
+.story-override-form { margin-top: 10px; display: flex; flex-direction: column; gap: 12px; }
+.ov-field { display: flex; flex-direction: column; gap: 6px; }
+.ov-label { font-size: .74rem; font-weight: 800; color: var(--muted); text-transform: uppercase; letter-spacing: .02em; }
+.ov-search, .ov-custom-tr, .ov-note-input {
+  width: 100%; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--surface); color: var(--text); font: inherit; font-size: .86rem; padding: 8px 10px;
+}
+.ov-custom-tr { resize: vertical; min-height: 54px; }
+.ov-results { display: flex; flex-direction: column; gap: 4px; }
+.ov-result {
+  display: flex; align-items: baseline; gap: 8px; text-align: left; width: 100%;
+  border: 1px solid var(--border); border-radius: 9px; background: var(--surface);
+  color: var(--text); font: inherit; font-size: .84rem; padding: 7px 9px;
+}
+.ov-result:active { background: var(--accent-soft); }
+.ov-result-fa { font-family: "Noto Naskh Arabic","Amiri",serif; font-size: 1rem; direction: rtl; }
+.ov-result-tr { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ov-linked {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent);
+  border-radius: 9px; padding: 6px 9px; font-size: .82rem;
+}
+.ov-linked[hidden] { display: none; }
+.ov-linked-label { font-weight: 700; color: var(--muted); }
+.ov-linked-fa { font-family: "Noto Naskh Arabic","Amiri",serif; direction: rtl; font-weight: 700; }
+.ov-linked-tr { color: var(--muted); }
+.ov-hide-auto { display: flex; align-items: center; gap: 6px; font-size: .82rem; font-weight: 600; }
+.ov-note-list { display: flex; flex-direction: column; gap: 6px; }
+.ov-note { display: flex; align-items: center; gap: 6px; }
+.ov-note-input { flex: 1 1 auto; min-width: 0; }
+.ov-alt { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ov-alt-fa, .ov-alt-tr {
+  border: 1px solid var(--border); border-radius: 10px; background: var(--surface);
+  color: var(--text); font: inherit; font-size: .86rem; padding: 8px 10px; min-width: 0;
+}
+.ov-alt-fa { flex: 1 1 110px; }
+.ov-alt-tr { flex: 2 1 150px; }
+.ov-alt-fa:disabled, .ov-alt-tr:disabled { opacity: .65; }
+.ov-note-tag {
+  flex: 0 0 auto; font-size: .64rem; font-weight: 800; text-transform: uppercase;
+  letter-spacing: .03em; color: var(--muted); background: var(--surface-2);
+  border-radius: 999px; padding: 2px 7px; white-space: nowrap;
+}
+.ov-note.custom .ov-note-tag { color: var(--accent); background: var(--accent-soft); }
+.ov-note-del {
+  flex: 0 0 auto; width: 28px; height: 28px; border: 1px solid var(--border);
+  border-radius: 8px; background: var(--surface); color: var(--danger);
+  font: inherit; font-weight: 800; line-height: 1;
+}
+.ov-add-note {
+  align-self: flex-start; border: 1px dashed var(--border); border-radius: 9px;
+  background: transparent; color: var(--accent); font: inherit; font-size: .8rem;
+  font-weight: 700; padding: 6px 10px;
+}
+.ov-hint { margin: 0; color: var(--muted); font-size: .74rem; line-height: 1.45; }
+.ov-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.ov-actions .primary-btn { flex: 1 1 140px; }
+.ov-actions .ov-reset { flex: 1 1 180px; color: var(--danger); }
+.ov-msg { margin: 0; color: var(--muted); font-size: .78rem; min-height: 1em; }
+.ov-empty { color: var(--muted); font-size: .78rem; font-style: italic; }
+.story-custom-notes { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.story-custom-note {
+  display: inline-block; padding: 4px 10px; border-radius: 999px;
+  background: color-mix(in srgb, var(--accent-2, #b45309) 14%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--accent-2, #b45309) 40%, transparent);
+  font-size: .76rem; font-weight: 600; line-height: 1.45; max-width: 100%; overflow-wrap: anywhere;
+}
+.story-word-linked { margin-top: 8px; font-size: .8rem; color: var(--muted); }
+.story-word-linked-fa { font-family: "Noto Naskh Arabic","Amiri",serif; color: var(--text); font-weight: 700; }
+.story-override-badge {
+  display: inline-block; margin-bottom: 8px; font-size: .68rem; font-weight: 800;
+  letter-spacing: .03em; color: var(--accent); background: var(--accent-soft);
+  border-radius: 999px; padding: 3px 9px;
 }

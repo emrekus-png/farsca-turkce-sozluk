@@ -111,6 +111,22 @@
                             ]
                },
     "stems":  {
+                  "نگریستن":  {
+                                   "past":  "نگریست",
+                                   "now":  "نگر",
+                                   "imp":  "بنگر",
+                                   "impPl":  "بنگرید",
+                                   "cImp":  "نگر",
+                                   "cImpPl":  "نگرید",
+                                   "pPast":  "negarist",
+                                   "pNow":  "negar",
+                                   "p1":  "negaram",
+                                   "p1Past":  "negaristam",
+                                   "pImp":  "benegar",
+                                   "pImpPl":  "benegarid",
+                                   "pCImp":  "negar",
+                                   "pCImpPl":  "negarid"
+                               },
                   "کردن":  {
                                "past":  "کرد",
                                "now":  "کن",

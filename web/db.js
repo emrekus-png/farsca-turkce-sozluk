@@ -134,9 +134,48 @@
     return id.slice(0, 200);
   }
 
+  function cleanStoryWordOverride(v) {
+    if (!v || typeof v !== 'object') return null;
+    const out = {};
+    if (v.customTr != null && String(v.customTr).trim()) out.customTr = String(v.customTr).trim();
+    if (v.linkedDictId != null && String(v.linkedDictId).trim()) out.linkedDictId = String(v.linkedDictId).trim();
+    if (v.linkedFa != null && String(v.linkedFa).trim()) out.linkedFa = String(v.linkedFa).trim();
+    if (Array.isArray(v.customNotes)) {
+      const notes = v.customNotes.map(function (n) { return String(n || '').trim(); }).filter(Boolean);
+      if (notes.length) out.customNotes = notes;
+    }
+    if (Array.isArray(v.customAlts)) {
+      const alts = v.customAlts.map(function (a) {
+        if (!a || typeof a !== 'object') return null;
+        const fa = String(a.fa || '').trim();
+        const tr = String(a.tr || '').trim();
+        if (!fa && !tr) return null;
+        return { fa: fa, tr: tr };
+      }).filter(Boolean);
+      if (alts.length) out.customAlts = alts;
+    }
+    if (v.hideAutoNotes) out.hideAutoNotes = true;
+    if (v.hideAutoAlts) out.hideAutoAlts = true;
+    // Keep override only if it actually changes something meaningful.
+    if (!out.customTr && !out.linkedDictId && !out.linkedFa && !out.customNotes && !out.customAlts && !out.hideAutoNotes && !out.hideAutoAlts) return null;
+    return out;
+  }
+
+  function cleanStoryWordOverrides(map) {
+    if (!map || typeof map !== 'object' || Array.isArray(map)) return {};
+    const out = {};
+    Object.keys(map).forEach(function (k) {
+      const key = String(k || '').trim();
+      if (!/^token_\d+$/.test(key)) return;
+      const clean = cleanStoryWordOverride(map[k]);
+      if (clean) out[key] = clean;
+    });
+    return out;
+  }
+
   function cleanStory(s) {
     const level = String((s && s.level) || 'kolay').trim().toLowerCase();
-    return {
+    const base = {
       id: storyId(s),
       level: (level === 'kolay' || level === 'orta' || level === 'zor') ? level : 'kolay',
       titleFa: String((s && s.titleFa) || '').trim(),
@@ -145,11 +184,17 @@
       tr: String((s && s.tr) || '').trim(),
       pron: String((s && s.pron) || '').trim(),
     };
+    const overrides = cleanStoryWordOverrides(s && s.wordOverrides);
+    if (Object.keys(overrides).length) base.wordOverrides = overrides;
+    return base;
   }
 
   function fromStoryDoc(doc) {
     const raw = doc.data() || {};
     const out = Object.assign(cleanStory(Object.assign({}, raw, { id: doc.id })), { id: doc.id });
+    const overrides = cleanStoryWordOverrides(raw.wordOverrides);
+    if (Object.keys(overrides).length) out.wordOverrides = overrides;
+    else delete out.wordOverrides;
     out.updatedAtMs = tsToMs(raw.updatedAt);
     out.deleted = !!raw.deleted;
     return out;
@@ -493,6 +538,9 @@
       const cleanDoc = Object.assign({}, s);
       delete cleanDoc.deleted;
       delete cleanDoc.updatedAtMs;
+      // Preserve cleaned wordOverrides map; if absent, don't fabricate.
+      if (cleanDoc.wordOverrides) cleanDoc.wordOverrides = cleanStoryWordOverrides(cleanDoc.wordOverrides);
+      if (cleanDoc.wordOverrides && !Object.keys(cleanDoc.wordOverrides).length) delete cleanDoc.wordOverrides;
       byId.set(id, cleanDoc);
     });
     return Array.from(byId.values());
@@ -579,6 +627,23 @@
       updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
     }, { merge: true }).then(bumpStoriesRevision);
   }
+
+  function saveStoryWordOverride(id, tokenIndex, override) {
+    ensure();
+    if (!admin) return Promise.reject(new Error('Bu hesap yönetici değil'));
+    const sid = storyId({ id: id });
+    const key = String(tokenIndex || '').trim();
+    if (!/^token_\d+$/.test(key)) return Promise.reject(new Error('Geçersiz tokenIndex'));
+    const clean = cleanStoryWordOverride(override);
+    const fieldPath = 'wordOverrides.' + key;
+    const payload = { updatedAt: firebase.firestore.FieldValue.serverTimestamp() };
+    if (clean) payload[fieldPath] = clean;
+    else payload[fieldPath] = firebase.firestore.FieldValue.delete();
+    return store.collection('stories').doc(sid).set(payload, { merge: true }).then(bumpStoriesRevision).then(function () {
+      return { id: sid, tokenIndex: key, override: clean };
+    });
+  }
+
   function bumpRevision() {
     if (!ready || !admin || !online()) return Promise.resolve();
     const ref = store.collection('meta').doc('words');
@@ -1349,6 +1414,7 @@
     pullStories: pullStories,
     cachedStories: cachedStories,
     saveStory: saveStory,
+    saveStoryWordOverride: saveStoryWordOverride,
     deleteStory: deleteStory,
   };
 })();
