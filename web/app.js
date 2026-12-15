@@ -2712,8 +2712,51 @@
     }
     head.appendChild(faWrap);
     block.appendChild(head);
-    if (trText) block.appendChild(el('div', 'story-word-tr', trText));
+    const trRow = el('div', 'story-word-tr-row');
+    if (trText) trRow.appendChild(el('div', 'story-word-tr', trText));
+    if (readingAdminOn()) trRow.appendChild(storyMeaningEditButton(trText));
+    block.appendChild(trRow);
     body.appendChild(block);
+  }
+
+  // Anlamın yanındaki kalem: admin düzenleme formunu açar ve ilgili alana odaklanır.
+  function focusOverrideEditorForMeaning(targetText) {
+    const body = $('#storyWordBody');
+    if (!body) return;
+    const form = body.querySelector('.story-override-form');
+    const toggle = body.querySelector('.story-override-toggle');
+    if (!form || !toggle) return;
+    if (form.hidden) toggle.click();
+    const wanted = String(targetText || '').trim();
+    let target = null;
+    if (!wanted) {
+      target = form.querySelector('.ov-custom-tr');
+    } else {
+      const rows = Array.from(form.querySelectorAll('.ov-alt'));
+      const row = rows.find(function (r) {
+        const inp = r.querySelector('.ov-alt-tr');
+        return inp && String(inp.value).trim() === wanted;
+      }) || rows[0];
+      if (row) target = row.querySelector('.ov-alt-tr');
+    }
+    if (!target) return;
+    if (target.scrollIntoView) target.scrollIntoView({ block: 'center' });
+    try {
+      target.focus();
+      if (target.select) target.select();
+    } catch (e) {}
+  }
+
+  function storyMeaningEditButton(targetText) {
+    const btn = el('button', 'story-meaning-edit', '✎');
+    btn.type = 'button';
+    btn.title = 'Karşılığı düzenle (Admin)';
+    btn.setAttribute('aria-label', 'Karşılığı düzenle (Admin)');
+    btn.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      focusOverrideEditorForMeaning(targetText);
+    });
+    return btn;
   }
 
   function renderStoryHitBody(body, hit, wordEls, indices, raws, clickIdx, opts) {
@@ -2780,15 +2823,17 @@
     if (entry.pron) block.appendChild(el('div', 'story-word-pron', entry.pron));
     const firstMeaning = storyFirstMeaning(entry.tr);
 
-    if (hideAuto) {
-      block.appendChild(el('div', 'story-word-tr', entry.tr || ''));
-    } else if (isIzafe) {
-      block.appendChild(el('div', 'story-word-tr', entry.tr || firstMeaning || (hit.base || '')));
-    } else if (indefLayer && !verb && firstMeaning) {
-      block.appendChild(el('div', 'story-word-tr', storyIndefiniteMeaning(entry.tr)));
-    } else {
-      block.appendChild(el('div', 'story-word-tr', entry.tr || ''));
+    let meaningText;
+    if (hideAuto || hit.meaningLocked) meaningText = entry.tr || '';
+    else if (isIzafe) meaningText = entry.tr || firstMeaning || (hit.base || '');
+    else if (indefLayer && !verb && firstMeaning) meaningText = storyIndefiniteMeaning(entry.tr);
+    else meaningText = entry.tr || '';
+    const trRow = el('div', 'story-word-tr-row');
+    trRow.appendChild(el('div', 'story-word-tr', meaningText));
+    if (readingAdminOn()) {
+      trRow.appendChild(storyMeaningEditButton((opts && opts.editTarget != null) ? opts.editTarget : ''));
     }
+    block.appendChild(trRow);
     if (!hideAuto) {
       auto.subnotes.forEach(function (note) { block.appendChild(el('div', 'story-word-subnote', note)); });
     }
@@ -2845,6 +2890,9 @@
     const out = Object.assign({}, hit, { entry: entry, overridden: true });
     // Admin bir karşılık girdiyse "sözlükte yok" durumu artık geçerli değildir.
     if (String(entry.tr || '').trim()) out.missing = false;
+    // Adminin girdiği karşılık/bağladığı kayıt, otomatik ek/dilbilgisi
+    // dönüşümlerine uğramadan kartta aynen gösterilir.
+    if (String(override.customTr || '').trim() || linked) out.meaningLocked = true;
     if (override.hideAutoNotes) out.hideAutoNotes = true;
     if (Array.isArray(override.customNotes)) out.customNotes = override.customNotes.slice();
     // "Diğer olası" blokları: admin isterse otomatikleri gizler, kendi eklediklerini gösterir.
@@ -3353,6 +3401,7 @@
         storyId: storyId,
         tokenIndex: tokenIndex,
         override: override,
+        editTarget: i === 0 ? '' : ((h.entry && h.entry.tr) || ''),
       });
     });
 

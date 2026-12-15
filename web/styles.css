@@ -839,6 +839,13 @@ main { flex: 1; padding: 0 16px 16px; }
 }
 .story-word-pron { color: var(--muted); font-size: .9rem; margin-bottom: 6px; }
 .story-word-tr { font-size: 1rem; font-weight: 700; line-height: 1.5; overflow-wrap: anywhere; }
+.story-word-tr-row { display: flex; align-items: flex-start; gap: 8px; }
+.story-word-tr-row .story-word-tr { flex: 1 1 auto; min-width: 0; }
+.story-meaning-edit {
+  flex: 0 0 auto; width: 28px; height: 28px; border: 1px solid var(--border);
+  border-radius: 8px; background: var(--surface); color: var(--accent);
+  font: inherit; font-size: .82rem; line-height: 1;
+}
 .story-word-subnote { color: var(--muted); font-size: .85rem; margin-top: 4px; overflow-wrap: anywhere; }
 .story-word-missing { color: var(--muted); font-size: .9rem; line-height: 1.5; font-style: italic; }
 .story-word-actions { margin-top: 12px; display: flex; gap: 8px; flex-wrap: wrap; }
