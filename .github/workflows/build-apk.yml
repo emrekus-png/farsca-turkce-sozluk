@@ -47,8 +47,15 @@ jobs:
       - name: Sürümü oku
         id: ver
         run: |
-          VERSION=$(node -p "require('./package.json').version")
+          # Release etiketi uygulamanın güncelleme kontrolünde kullandığı sürümle
+          # (web/version.js) aynı olmalı; package.json yalnızca npm sürümüdür.
+          VERSION=$(node -e "process.stdout.write(String(require('./web/version.js').APP_VERSION || ''))")
           CODE=$(node -e "process.stdout.write(String(require('./web/version.js').APP_VERSION_CODE || 1))")
+          PKG_VERSION=$(node -p "require('./package.json').version")
+          if [ -z "$VERSION" ]; then echo "web/version.js içinde APP_VERSION yok" >&2; exit 1; fi
+          if [ "$VERSION" != "$PKG_VERSION" ]; then
+            echo "::warning::package.json ($PKG_VERSION) ile web/version.js ($VERSION) sürümü farklı; release web/version.js sürümünü kullanır."
+          fi
           echo "version=$VERSION" >> $GITHUB_OUTPUT
           echo "code=$CODE" >> $GITHUB_OUTPUT
           echo "tag=v$VERSION" >> $GITHUB_OUTPUT
