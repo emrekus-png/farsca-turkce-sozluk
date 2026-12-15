@@ -880,7 +880,7 @@ main { flex: 1; padding: 0 16px 16px; }
 .story-override-form { margin-top: 10px; display: flex; flex-direction: column; gap: 12px; }
 .ov-field { display: flex; flex-direction: column; gap: 6px; }
 .ov-label { font-size: .74rem; font-weight: 800; color: var(--muted); text-transform: uppercase; letter-spacing: .02em; }
-.ov-search, .ov-custom-tr, .ov-note-input {
+.ov-search, .ov-custom-fa, .ov-custom-tr, .ov-note-input {
   width: 100%; border: 1px solid var(--border); border-radius: 10px;
   background: var(--surface); color: var(--text); font: inherit; font-size: .86rem; padding: 8px 10px;
 }

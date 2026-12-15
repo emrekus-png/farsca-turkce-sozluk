@@ -137,6 +137,7 @@
   function cleanStoryWordOverride(v) {
     if (!v || typeof v !== 'object') return null;
     const out = {};
+    if (v.customFa != null && String(v.customFa).trim()) out.customFa = String(v.customFa).trim();
     if (v.customTr != null && String(v.customTr).trim()) out.customTr = String(v.customTr).trim();
     if (v.linkedDictId != null && String(v.linkedDictId).trim()) out.linkedDictId = String(v.linkedDictId).trim();
     if (v.linkedFa != null && String(v.linkedFa).trim()) out.linkedFa = String(v.linkedFa).trim();
@@ -157,7 +158,7 @@
     if (v.hideAutoNotes) out.hideAutoNotes = true;
     if (v.hideAutoAlts) out.hideAutoAlts = true;
     // Keep override only if it actually changes something meaningful.
-    if (!out.customTr && !out.linkedDictId && !out.linkedFa && !out.customNotes && !out.customAlts && !out.hideAutoNotes && !out.hideAutoAlts) return null;
+    if (!out.customFa && !out.customTr && !out.linkedDictId && !out.linkedFa && !out.customNotes && !out.customAlts && !out.hideAutoNotes && !out.hideAutoAlts) return null;
     return out;
   }
 

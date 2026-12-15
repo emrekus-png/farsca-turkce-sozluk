@@ -298,6 +298,7 @@
   function cleanStoryWordOverride(v) {
     if (!v || typeof v !== 'object') return null;
     const out = {};
+    if (v.customFa != null && String(v.customFa).trim()) out.customFa = String(v.customFa).trim();
     if (v.customTr != null && String(v.customTr).trim()) out.customTr = String(v.customTr).trim();
     if (v.linkedDictId != null && String(v.linkedDictId).trim()) out.linkedDictId = String(v.linkedDictId).trim();
     if (v.linkedFa != null && String(v.linkedFa).trim()) out.linkedFa = String(v.linkedFa).trim();
@@ -317,7 +318,7 @@
     }
     if (v.hideAutoNotes) out.hideAutoNotes = true;
     if (v.hideAutoAlts) out.hideAutoAlts = true;
-    if (!out.customTr && !out.linkedDictId && !out.linkedFa && !out.customNotes && !out.customAlts && !out.hideAutoNotes && !out.hideAutoAlts) return null;
+    if (!out.customFa && !out.customTr && !out.linkedDictId && !out.linkedFa && !out.customNotes && !out.customAlts && !out.hideAutoNotes && !out.hideAutoAlts) return null;
     return out;
   }
   function cleanStoryWordOverrides(map) {
@@ -2777,9 +2778,29 @@
 
     const head = el('div', 'story-word-head');
     const faWrap = el('div', 'story-word-fa-wrap');
+    const faRow = el('div', 'story-word-tr-row');
     const fa = el('div', 'story-word-fa', entry.fa || hit.fa || '');
     fa.setAttribute('dir', 'rtl');
-    faWrap.appendChild(fa);
+    faRow.appendChild(fa);
+    if (readingAdminOn() && (opts && opts.primary)) {
+      const editFaBtn = el('button', 'story-meaning-edit', '✎');
+      editFaBtn.type = 'button';
+      editFaBtn.title = 'Farsça kelimeyi düzenle (Admin)';
+      editFaBtn.setAttribute('aria-label', 'Farsça kelimeyi düzenle (Admin)');
+      editFaBtn.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        const body = $('#storyWordBody');
+        if (!body) return;
+        const form = body.querySelector('.story-override-form');
+        const toggle = body.querySelector('.story-override-toggle');
+        if (!form || !toggle) return;
+        if (form.hidden) toggle.click();
+        const target = form.querySelector('.ov-custom-fa');
+        if (target) { if (target.scrollIntoView) target.scrollIntoView({ block: 'center' }); try { target.focus(); target.select(); } catch (e) {} }
+      });
+      faRow.appendChild(editFaBtn);
+    }
+    faWrap.appendChild(faRow);
 
     if (!hideAuto) {
       auto.badges.forEach(function (note) {
@@ -2884,10 +2905,28 @@
     } else if (override.linkedFa) {
       entry.linkedFrom = override.linkedFa;
     }
+    if (String(override.customFa || '').trim()) {
+      entry.fa = String(override.customFa).trim();
+    }
     if (String(override.customTr || '').trim()) {
       entry.tr = String(override.customTr).trim();
     }
     const out = Object.assign({}, hit, { entry: entry, overridden: true });
+    if (String(override.customFa || '').trim()) {
+      out.fa = String(override.customFa).trim();
+      out.form = out.fa;
+      out.base = out.fa;
+      // Manuel Farsça düzeltmesi: otomatik ek/çekim çözümlemesini ezmesin.
+      out.suffix = '';
+      out.suffixChain = null;
+      out.inflected = false;
+      out.lemma = '';
+      out.izafe = false;
+      out.izafeNote = '';
+      out.compound = false;
+      out.tense = '';
+      out.separateSuffix = false;
+    }
     // Admin bir karşılık girdiyse "sözlükte yok" durumu artık geçerli değildir.
     if (String(entry.tr || '').trim()) out.missing = false;
     // Adminin girdiği karşılık/bağladığı kayıt, otomatik ek/dilbilgisi
@@ -3293,6 +3332,21 @@
       if (last) last.querySelector('.ov-alt-tr').focus();
     });
 
+    /* ---- Farsça kelime (manuel düzeltme) ---- */
+    const faField = el('label', 'ov-field');
+    faField.appendChild(el('span', 'ov-label', 'Farsça kelime (bu tıklanan kelime için)'));
+    const customFaInput = el('input', 'ov-custom-fa');
+    customFaInput.type = 'text';
+    customFaInput.setAttribute('dir', 'auto');
+    const currentFa = String((ctx.rawHit && (ctx.rawHit.fa || (ctx.rawHit.entry && ctx.rawHit.entry.fa))) || (ctx.hit && ctx.hit.entry && ctx.hit.entry.fa) || '');
+    customFaInput.value = existing && existing.customFa ? existing.customFa : '';
+    customFaInput.placeholder = currentFa
+      ? 'Mevcut: ' + currentFa + ' (değiştirmek için yaz)'
+      : 'Örn. آینه‌ای';
+    faField.appendChild(customFaInput);
+    const faHint = el('p', 'ov-hint', 'Uygulama yanlış kelimeyi seçtiyse buraya doğru Farsça kelimeyi yaz. Bu düzenleme yalnızca bu hikâyedeki bu kelimeye uygulanır.');
+    faField.appendChild(faHint);
+
     /* ---- Kaydet / sıfırla ---- */
     const actions = el('div', 'ov-actions');
     const saveBtn = el('button', 'primary-btn ov-save', 'Kaydet');
@@ -3336,6 +3390,7 @@
         .map(function (a) { return { fa: String(a.fa || '').trim(), tr: String(a.tr || '').trim() }; })
         .filter(function (a) { return a.fa || a.tr; });
       return cleanStoryWordOverride({
+        customFa: customFaInput ? customFaInput.value : '',
         customTr: customTrInput.value,
         linkedDictId: linked ? linked.id : '',
         linkedFa: linked ? linked.fa : linkedFa,
@@ -3378,7 +3433,7 @@
     saveBtn.addEventListener('click', function () { persist(collectOverride()); });
     resetBtn.addEventListener('click', function () { persist(null); });
 
-    form.append(linkField, trField, notesField, altsField, actions, formMsg);
+    form.append(faField, linkField, trField, notesField, altsField, actions, formMsg);
     body.appendChild(wrap);
   }
 
