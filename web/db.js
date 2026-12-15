@@ -6,6 +6,7 @@
   const KEY_CLOUD = 'fatr.cloud.v1';
   const KEY_REV = 'fatr.rev.v1';
   const KEY_HIDDEN = 'fatr.hiddenSeeds.v1';
+  const KEY_IGNORED_DUPS = 'fatr.ignoredDuplicates.v1';
   const KEY_RESOLVED = 'fatr.resolvedSuggestions.v1';
   const KEY_STORIES = 'fatr.stories.v1';
   const KEY_STORIES_REV = 'fatr.storiesRev.v1';
@@ -685,6 +686,30 @@
       save(KEY_HIDDEN, list);
       return list;
     }).catch(function () { return load(KEY_HIDDEN, []); });
+  }
+
+  // Görmezden gelinen eşsesli tekrarlar: meta/ignoredDuplicates.items
+  function pullIgnoredDuplicates() {
+    if (!ready || !online()) return Promise.resolve(load(KEY_IGNORED_DUPS, []));
+    return store.collection('meta').doc('ignoredDuplicates').get().then(function (d) {
+      if (!d.exists) return null;
+      const data = d.data() || {};
+      const list = Array.isArray(data.items) ? data.items : [];
+      save(KEY_IGNORED_DUPS, list);
+      return list;
+    }).catch(function () { return load(KEY_IGNORED_DUPS, []); });
+  }
+
+  function saveIgnoredDuplicates(list) {
+    ensure();
+    if (!admin) return Promise.reject(new Error('Bu hesap yönetici değil'));
+    const items = (Array.isArray(list) ? list : []).map(function (x) {
+      return { fa: String((x && x.fa) || ''), count: Number((x && x.count) || 0) };
+    }).filter(function (x) { return x.fa; });
+    return store.collection('meta').doc('ignoredDuplicates').set({
+      items: items,
+      updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+    }, { merge: true }).then(function () { return items; });
   }
 
   // Reddedilen/uygulanan önerileri meta/words içinde tutar; misafirler okuyabilir.
@@ -1396,6 +1421,8 @@
     applySuggestionMany: applySuggestionMany,
     hideSeed: hideSeed,
     pullHiddenSeeds: pullHiddenSeeds,
+    pullIgnoredDuplicates: pullIgnoredDuplicates,
+    saveIgnoredDuplicates: saveIgnoredDuplicates,
     pullResolvedSuggestions: pullResolvedSuggestions,
     markSuggestionResolved: markSuggestionResolved,
     reject: reject,

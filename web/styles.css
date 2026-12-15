@@ -667,6 +667,25 @@ main { flex: 1; padding: 0 16px 16px; }
 }
 .cloud-select-bar[hidden] { display: none; }
 .cloud-select-info { font-size: .74rem; font-weight: 700; color: var(--muted); flex: 1 1 100%; }
+.cloud-select-spacer { flex: 1 1 auto; }
+.cloud-btn.ignore {
+  display: inline-flex; align-items: center; gap: 6px;
+  color: #6d4bb2; border-color: #cdbdf0; background: #f3eefc;
+}
+.cloud-btn.ignore:disabled { opacity: .45; }
+.cloud-btn.quiet { color: var(--muted); }
+.cloud-ignored-panel {
+  border: 1px solid var(--border); border-radius: 12px; padding: 8px;
+  margin-bottom: 10px; background: var(--surface); display: grid; gap: 6px;
+}
+.cloud-ignored-panel[hidden] { display: none; }
+.cloud-ignored-item { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cloud-ignored-fa {
+  direction: rtl; font-family: "Noto Naskh Arabic", "Amiri", "Scheherazade New", serif;
+  font-size: .95rem; font-weight: 700;
+}
+.cloud-ignored-count { color: var(--muted); font-size: .72rem; }
+.cloud-ignored-item .cloud-btn { margin-left: auto; }
 .cloud-check {
   display: inline-flex; align-items: center; gap: 6px; width: fit-content;
   font-size: .72rem; font-weight: 700; color: var(--muted); cursor: pointer;
