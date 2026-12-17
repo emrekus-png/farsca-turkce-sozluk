@@ -659,6 +659,7 @@
   }
 
   // Fiil: Tür "fiil" ise ya da Farsça mastar (-n) + Türkçe mastar (mak/mek) ise.
+  // Not: yalnız "isim" olarak işaretli sözlük girdileri (örn. نان=ekmek) fiil sayılmaz.
   function isVerb(entry) {
     if (!entry) return false;
     const fa = normFa(entry.fa);
@@ -667,8 +668,10 @@
     const word = fa.split(' ').pop();
     const pos = normTr(entry.pos || '');
     const tr = normTr(entry.tr || '');
+    if (pos.indexOf('fiil') >= 0) return true;
+    if (pos && pos.indexOf('fiil') < 0 && pos.indexOf('isim') >= 0) return false;
     // Bazı fiillerin Türkçe karşılığı parantezle biter: "olmak (dönüşmek)".
-    return pos.indexOf('fiil') >= 0 || (/ن$/.test(word) && /(mak|mek)(?:\s|$|\()/.test(tr));
+    return /ن$/.test(word) && /(mak|mek)(?:\s|$|\()/.test(tr);
   }
 
   function splitWord(text) {
@@ -868,14 +871,24 @@
     return add([w, w, w, w, w, w]);
   }
 
-  // Farsça olumlu emir kökü ب/بی ile başlar. Bileşik fiillerde de bu kök korunur.
-  function imperativeFa(form) {
+  // Farsça olumlu emir: kök normalde ب/بی ile başlar. Bileşik/prefixli fiillerde
+  // kök zaten doğru biçimdedir (برگرد، بیاور، درآور) — çift ب eklenmez.
+  function imperativeFa(form, stemPre) {
     const s = String(form || '');
-    return s && !/^\u0628/.test(s) ? '\u0628' + s : s;
+    if (!s) return s;
+    if (s.indexOf('\u0628') === 0) return s; // zaten ب/بر/با/بی...
+    const pre = String(stemPre || '');
+    if (pre) return pre + 'ب' + s; // prefix + ب + kök (örn. بر + ب + گرد)
+    const vowelStart = /^[\u0622\u0627\u0623\u0625\u0626\u06CC\u0648]/.test(s);
+    return (vowelStart ? 'بی' : 'ب') + s;
   }
-  function imperativePron(form) {
+  function imperativePron(form, stemPrePron, vowelStart) {
     const s = String(form || '');
-    return s && !/^(be|bi|ba|bâ|bo)/i.test(s) ? 'be' + s : s;
+    if (!s) return s;
+    if (/^(be|bi|ba|bâ|bo|bar|baz|dar|foru|farâ|vâ|var)/i.test(s)) return s;
+    const pre = String(stemPrePron || '');
+    if (pre) return pre + (vowelStart ? 'bi' : 'be') + s;
+    return (vowelStart ? 'bi' : 'be') + s;
   }
 
   const IMP_POSSESSIVES = ['م', 'ت', 'ش', 'مان', 'تان', 'شان'];
@@ -962,8 +975,10 @@
     const pronSplit = splitWord(entry.pron);
     const compound = !!faSplit.prefix;
     const verbKey = canonicalFa(faSplit.last);
-    const noImp = NO_IMP.has(verbKey);
-    const noPresPos = NO_PRES_POS.has(verbKey);
+    // NO_IMP / NO_PRES_POS sadece tam fiilin kendisi için (bileşiklerde "نگه داشتن" gibi uygulanmaz)
+    const isExactRestricted = !compound && (faKey === verbKey);
+    const noImp = isExactRestricted && NO_IMP.has(verbKey);
+    const noPresPos = isExactRestricted && NO_PRES_POS.has(verbKey);
     const s = stemOf(faSplit.last, pronSplit.last, compound);
     const tr = trForms(entry.tr);
 
@@ -971,6 +986,13 @@
     const pfxPron = pronSplit.prefix ? pronSplit.prefix + ' ' : '';
     const pfxTr = tr.prefix ? tr.prefix + ' ' : '';
     const posPron = 'mi';
+
+    // Prefix-aware present/imperative: bazı fiillerin gövdesinden önce ayrılabilir önek gelir
+    // (örn. برگشتن -> pre:"بر", now:"گرد" => برمی‌گردم; درآوردن -> pre:"در", now:"آور" => درمی‌آورم)
+    const stemPre = String(s.pre || '');
+    const stemPrePron = String(s.prePron || '');
+    const pastPre = (s.pastPre !== undefined) ? String(s.pastPre) : stemPre;
+    const pastPrePron = (s.pastPrePron !== undefined) ? String(s.pastPrePron) : stemPrePron;
 
     const faEnds = ['م', 'ی', '', 'یم', 'ید', 'ند'];
     // آمدن gibi ا/آ ile biten köklerde kaynaştırma ی girer (می‌آیم).
@@ -981,22 +1003,32 @@
 
     const nowEnds = ['م', 'ی', 'د', 'یم', 'ید', 'ند'];
     const nowLatEnds = ['am', 'i', 'ad', 'im', 'id', 'and'];
-    const presFaPfx = noPresPos ? '' : POS_PARTICLE + ' ';
-    const presLatPfx = noPresPos ? '' : posPron + ' ';
-    const presFa = PRES_FA_EXACT[canonicalFa(entry.fa)] || nowEnds.map((x) => pfx + presFaPfx + nowBase + x);
-    const presPron = nowLatEnds.map((x) => pfxPron + presLatPfx + pNowBase + x);
+    const presPos = POS_PARTICLE + '\u200c'; // می‌
+    const presPosPron = posPron;
+    const presFa = PRES_FA_EXACT[canonicalFa(entry.fa)] || nowEnds.map((x) => {
+      if (noPresPos) return pfx + stemPre + nowBase + x;
+      return pfx + stemPre + presPos + nowBase + x;
+    });
+    const presPron = nowLatEnds.map((x) => {
+      if (noPresPos) return pfxPron + stemPrePron + pNowBase + x;
+      return pfxPron + stemPrePron + presPosPron + pNowBase + x;
+    });
 
-    const pastFa = faEnds.map((x) => pfx + s.past + x);
+    const pastFa = faEnds.map((x) => pfx + pastPre + s.past + x);
     const pastPron = [s.p1Past].concat(['i', '', 'im', 'id', 'and'].map((x) => pPastBase + x))
-      .map((x) => pfxPron + x);
+      .map((x) => pfxPron + pastPrePron + x);
 
-    const futFa = P_WANT.map((w) => pfx + w + ' ' + s.past);
-    const futPron = P_WANT_LATIN.map((w) => pfxPron + w + ' ' + s.pPast);
+    const futFa = P_WANT.map((w) => pfx + pastPre + w + ' ' + s.past);
+    const futPron = P_WANT_LATIN.map((w) => pfxPron + pastPrePron + w + ' ' + s.pPast);
 
-    const impPrevFa = compound ? pfx : '';
-    const impPrevPron = compound ? pfxPron : '';
-    const impPosFa = [imperativeFa(s.imp), imperativeFa(s.impPl)].map((x) => impPrevFa + x);
-    const impPosPron = [imperativePron(s.pImp), imperativePron(s.pImpPl)].map((x) => impPrevPron + x);
+    // Emir: prefixli fiillerde önek + ب/ن + gövde (برگرد / برنگرد). Kök veri "imp"/"cImp" ile gelebilir.
+    const impVowelStart = /^[\u0622\u0627\u0623\u0625\u0626\u06CC\u0648]/.test(String(s.now || ''));
+    const impPosBase = String(s.imp || (impVowelStart ? ('بی' + s.now) : ('ب' + s.now)));
+    const impPosPlBase = String(s.impPl || (impPosBase + 'ید'));
+    const pImpBase = String(s.pImp || ((impVowelStart ? 'bi' : 'be') + pNowBase));
+    const pImpPlBase = String(s.pImpPl || (pImpBase + 'id'));
+    const impPosFaFinal = [impPosBase, impPosPlBase].map((x) => pfx + (stemPre && x.indexOf(stemPre) === 0 ? '' : stemPre) + x);
+    const impPosPronFinal = [pImpBase, pImpPlBase].map((x) => pfxPron + (stemPrePron && x.toLowerCase().indexOf(stemPrePron.toLowerCase()) === 0 ? '' : stemPrePron) + x);
     const impTrPos = [tr.forms.imp, tr.forms.impPl].map((x) => pfxTr + x);
 
     const trPres = trPersons(tr.forms.pres, 'pres', pfxTr);
@@ -1024,7 +1056,7 @@
         past: rows(pastFa, pastPron, trPast),
         pres: rows(presFa, presPron, trPres),
         fut: rows(futFa, futPron, trFut),
-        imp: noImp ? [] : impRows(impPosFa, impPosPron, impTrPos),
+        imp: noImp ? [] : impRows(impPosFaFinal, impPosPronFinal, impTrPos),
       },
     };
   }
@@ -1219,12 +1251,14 @@
       const pronSplit = splitWord(e.pron);
       const s = stemOf(faSplit.last, pronSplit.last, !!faSplit.prefix);
       const pfx = faSplit.prefix ? faSplit.prefix + ' ' : '';
+      const stemPre = String(s.pre || '');
       const rawNow = String(s.now || '');
       const now = faPresentStem(rawNow);
+      const noPresPos = (!faSplit.prefix && canonicalFa(e.fa) === canonicalFa(faSplit.last)) && NO_PRES_POS.has(canonicalFa(faSplit.last));
       if (/[\u0648\u0627]$/.test(rawNow)) { // و/ا sonu: kaynaştırma ی'siz varyantları da indeksle
         const ends = ['م','ی','د','یم','ید','ند'];
-        const pfx2 = pfx + (NO_PRES_POS.has(canonicalFa(faSplit.last)) ? '' : POS_PARTICLE + ' ');
-        ends.forEach(function (end) { addFaFormIndex(pfx2 + now + end, e, 'pres'); });
+        const pos = noPresPos ? '' : POS_PARTICLE + '\u200c';
+        ends.forEach(function (end) { addFaFormIndex(pfx + stemPre + pos + now + end, e, 'pres'); });
       }
     });
   }
