@@ -1,0 +1,184 @@
+name: Build Android Release (AAB)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Kaynak kodu al
+        uses: actions/checkout@v4
+
+      - name: Node kur
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Java 17 kur
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Android SDK ayarla
+        run: |
+          echo "ANDROID_HOME=/usr/local/lib/android/sdk" >> $GITHUB_ENV
+          echo "ANDROID_SDK_ROOT=/usr/local/lib/android/sdk" >> $GITHUB_ENV
+          echo "/usr/local/lib/android/sdk/platform-tools" >> $GITHUB_PATH
+          echo "/usr/local/lib/android/sdk/cmdline-tools/latest/bin" >> $GITHUB_PATH
+
+      - name: SDK bileşenlerini kur
+        run: |
+          yes | ${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null 2>&1 || true
+          ${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager "platforms;android-34" "build-tools;34.0.0" "platform-tools"
+
+      - name: Bağımlılıkları yükle
+        run: npm install --no-audit --no-fund
+
+      - name: Sözlüğü göm
+        run: node scripts/embed-dictionary.js
+
+      - name: Sürümü oku
+        id: ver
+        run: |
+          # Release etiketi uygulamanın güncelleme kontrolünde kullandığı sürümle
+          # (web/version.js) aynı olmalı; package.json yalnızca npm sürümüdür.
+          VERSION=$(node -e "process.stdout.write(String(require('./web/version.js').APP_VERSION || ''))")
+          CODE=$(node -e "process.stdout.write(String(require('./web/version.js').APP_VERSION_CODE || 1))")
+          PKG_VERSION=$(node -p "require('./package.json').version")
+          if [ -z "$VERSION" ]; then echo "web/version.js içinde APP_VERSION yok" >&2; exit 1; fi
+          if [ "$VERSION" != "$PKG_VERSION" ]; then
+            echo "::warning::package.json ($PKG_VERSION) ile web/version.js ($VERSION) sürümü farklı; release web/version.js sürümünü kullanır."
+          fi
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          echo "code=$CODE" >> $GITHUB_OUTPUT
+          echo "tag=v$VERSION" >> $GITHUB_OUTPUT
+
+      - name: Android projesini oluştur
+        run: |
+          if [ ! -d android ]; then npx cap add android; fi
+          npx cap sync android
+
+      - name: Bildirim izinlerini ekle
+        run: node scripts/patch-android-notifications.js
+
+      - name: Özel Android kaynaklarını uygula
+        run: |
+          if [ -d resources/launcher ]; then
+            cp -r resources/launcher/. android/
+            echo "resources/launcher kopyalandı"
+          fi
+          if [ -d resources/splash ]; then
+            # Varsayılan Capacitor splash.png ile çakışmayı önle (biz JPG kullanıyoruz).
+            find android/app/src/main/res -type f -name 'splash.png' ! -path '*/splash_icon.png' -delete || true
+            cp -r resources/splash/. android/
+            echo "resources/splash kopyalandı"
+          fi
+
+      - name: Release keystore'u hazırla (Play imzası)
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "ANDROID_KEYSTORE_BASE64 secret'ı eksik. Play için imzalı AAB üretilemez." >&2
+            exit 1
+          fi
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/upload-keystore.jks
+          test -s android/app/upload-keystore.jks
+
+      - name: Android sürümünü ve release imzasını ayarla
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          node <<'NODE'
+          const fs = require('fs');
+          const p = 'android/app/build.gradle';
+          let s = fs.readFileSync(p, 'utf8');
+
+          // Version (web/version.js -> build.gradle)
+          s = s.replace(/versionCode\s+\d+/, 'versionCode ${{ steps.ver.outputs.code }}');
+          s = s.replace(/versionName\s+"[^"]+"/, 'versionName "${{ steps.ver.outputs.version }}"');
+
+          const esc = (v) => String(v)
+            .replace(/\\/g, '\\\\')
+            .replace(/"/g, '\\"')
+            .replace(/\$/g, '\\$');
+          const storePassword = process.env.ANDROID_KEYSTORE_PASSWORD || '';
+          const keyAlias = process.env.ANDROID_KEY_ALIAS || '';
+          const keyPassword = process.env.ANDROID_KEY_PASSWORD || '';
+          if (!storePassword || !keyAlias || !keyPassword) {
+            throw new Error('Eksik secret: ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD gerekli.');
+          }
+
+          // Release signingConfig ekle (yoksa)
+          if (!/signingConfigs\s*\{[\s\S]*?release\s*\{[\s\S]*?storeFile/.test(s)) {
+            s = s.replace(/android\s*\{/, `android {
+    signingConfigs {
+        release {
+            storeFile file("upload-keystore.jks")
+            storePassword "${esc(storePassword)}"
+            keyAlias "${esc(keyAlias)}"
+            keyPassword "${esc(keyPassword)}"
+        }
+    }`);
+          }
+
+          // release buildType imzayı kullansın
+          if (/buildTypes\s*\{[\s\S]*?release\s*\{/.test(s)) {
+            if (!/buildTypes\s*\{[\s\S]*?release\s*\{[\s\S]*?signingConfig\s+signingConfigs\.release/.test(s)) {
+              s = s.replace(/(buildTypes\s*\{[\s\S]*?release\s*\{)/, '$1\n            signingConfig signingConfigs.release');
+            }
+          } else {
+            s = s.replace(/android\s*\{/, `android {
+    buildTypes {
+        release {
+            signingConfig signingConfigs.release
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+        }
+    }`);
+          }
+
+          fs.writeFileSync(p, s);
+          console.log(s.match(/versionCode.*/)[0].trim());
+          console.log(s.match(/versionName.*/)[0].trim());
+          console.log('release signingConfig ayarlandı');
+          NODE
+
+      - name: İmzalı AAB (bundleRelease) derle
+        working-directory: android
+        run: |
+          chmod +x ./gradlew
+          ./gradlew bundleRelease --no-daemon
+
+      - name: AAB adını hazırla
+        run: |
+          cp android/app/build/outputs/bundle/release/app-release.aab farsca-turkce-sozluk-v${{ steps.ver.outputs.version }}.aab
+
+      - name: AAB artefaktını yükle
+        uses: actions/upload-artifact@v4
+        with:
+          name: farsca-turkce-sozluk-aab
+          path: farsca-turkce-sozluk-v${{ steps.ver.outputs.version }}.aab
+          if-no-files-found: error
+
+      - name: GitHub Release yayınla
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.ver.outputs.tag }}"
+          AAB="farsca-turkce-sozluk-v${{ steps.ver.outputs.version }}.aab"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$AAB" --clobber
+            gh release edit "$TAG" --latest --title "Farsça-Türkçe Sözlük $TAG" --notes "Otomatik imzalı AAB (Play Store) derlemesi."
+          else
+            gh release create "$TAG" "$AAB" --latest --title "Farsça-Türkçe Sözlük $TAG" --notes "Otomatik imzalı AAB (Play Store) derlemesi."
+          fi
