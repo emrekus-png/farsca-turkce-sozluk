@@ -121,14 +121,14 @@ jobs:
           // Release signingConfig ekle (yoksa)
           if (!/signingConfigs\s*\{[\s\S]*?release\s*\{[\s\S]*?storeFile/.test(s)) {
             s = s.replace(/android\s*\{/, `android {
-    signingConfigs {
-        release {
-            storeFile file("upload-keystore.jks")
-            storePassword "${esc(storePassword)}"
-            keyAlias "${esc(keyAlias)}"
-            keyPassword "${esc(keyPassword)}"
-        }
-    }`);
+          signingConfigs {
+            release {
+              storeFile file("upload-keystore.jks")
+              storePassword "${esc(storePassword)}"
+              keyAlias "${esc(keyAlias)}"
+              keyPassword "${esc(keyPassword)}"
+            }
+          }`);
           }
 
           // release buildType imzayı kullansın
@@ -138,13 +138,13 @@ jobs:
             }
           } else {
             s = s.replace(/android\s*\{/, `android {
-    buildTypes {
-        release {
-            signingConfig signingConfigs.release
-            minifyEnabled false
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
-        }
-    }`);
+          buildTypes {
+            release {
+              signingConfig signingConfigs.release
+              minifyEnabled false
+              proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            }
+          }`);
           }
 
           fs.writeFileSync(p, s);
