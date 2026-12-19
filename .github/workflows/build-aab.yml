@@ -159,6 +159,18 @@ jobs:
           chmod +x ./gradlew
           ./gradlew bundleRelease --no-daemon
 
+      - name: İmzalı APK (assembleRelease) derle
+        working-directory: android
+        run: |
+          ./gradlew assembleRelease --no-daemon
+
+      - name: APK artefaktını yükle
+        uses: actions/upload-artifact@v4
+        with:
+          name: farsca-turkce-sozluk-apk
+          path: android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+
       - name: AAB adını hazırla
         run: |
           cp android/app/build/outputs/bundle/release/app-release.aab farsca-turkce-sozluk-v${{ steps.ver.outputs.version }}.aab
