@@ -17,10 +17,10 @@
     ignoredDuplicates: 'fatr.ignoredDuplicates.v1',
   };
 
-  /* ============ YÖNETİCİ PIN'İ — KENDİ PIN'İNİ BURAYA YAZ ============ */
-  const ADMIN_PIN = '1234';
-  /* Uygulama tamamen cihazda çalıştığı için bu PIN ileri düzey koruma değildir;
-     günlük kullanım için yeterlidir. Değiştirmek için yukarıdaki sayıyı düzenle. */
+  const ADMIN_EMAIL = 'emrekus@msn.com';
+  function isAdminEmail(value) {
+    return String(value || '').trim().toLowerCase() === ADMIN_EMAIL;
+  }
 
   let isAdmin = false;
 
@@ -5337,31 +5337,6 @@
     }
   }
 
-  function adminLogin() {
-    const value = $('#adminPin').value.trim();
-    if (value === ADMIN_PIN) {
-      $('#adminPin').value = '';
-      $('#adminMsg').textContent = '';
-      closeSheet('adminSheet');
-      if (window.AppCloud && AppCloud.isReady()) {
-        $('#cloudEmail').value = '';
-        $('#cloudPass').value = '';
-        $('#cloudLoginMsg').textContent = '';
-        openSheet('cloudLoginSheet');
-        setTimeout(function () { $('#cloudEmail').focus(); }, 60);
-      } else {
-        isAdmin = true;
-        applyAdmin();
-        openSheet('importSheet');
-        toast('Yönetici girişi yapıldı');
-      }
-    } else {
-      $('#adminMsg').textContent = 'PIN hatalı.';
-      $('#adminPin').value = '';
-      $('#adminPin').focus();
-    }
-  }
-
   function adminLogout() {
     isAdmin = false;
     cloudAuthed = false;
@@ -5395,6 +5370,7 @@
       if (force) syncNeedForce = true;
       return syncInFlight;
     }
+    let pushFailure = null; // Gönderilemeyen yerel yazılar varsa pull/overwrite durdurulur.
     const run = (function () {
       if (!window.AppCloud || !AppCloud.isReady()) {
         if (force) toast('Bulut bağlantısı hazır değil (ayarları / interneti kontrol edin).');
@@ -5419,7 +5395,11 @@
 
       return Promise.all(writes).then(function (writeResults) {
         const failed = (writeResults || []).filter(function (r) { return r && r.ok === false; }).length;
-        if (force && failed) toast(failed + ' bekleyen kayıt gönderilemedi (sonra tekrar denenecek).');
+        if (failed) {
+          // Kuyruk hâlâ yerinde; buluttan çekip yerel değişiklikleri ezmeyin.
+          pushFailure = new Error(failed + ' yerel değişiklik buluta gönderilemedi');
+          throw pushFailure;
+        }
 
         // 2) Admin ise local custom kelimelerden bulutta olmayanları önce buluta yaz
         // (bulut eski verisi yerel eklemeleri silmesin).
@@ -5436,12 +5416,18 @@
             return true;
           }).map(function (x) { return { fa: x.fa, tr: x.tr, pron: x.pron, pos: x.pos, cat: x.cat, exFa: x.exFa, exTr: x.exTr }; });
           if (!missing.length) return Promise.resolve();
-          try { return AppCloud.upsertApproved(missing); } catch (e) { return Promise.resolve(); }
+          return Promise.resolve()
+            .then(function () { return AppCloud.upsertApproved(missing); })
+            .catch(function (e) {
+              pushFailure = new Error('Yerel kelimeler buluta yazılamadı');
+              throw e;
+            });
         };
 
         return pushLocal().then(function () {
-          // 3) Sonra buluttan delta çek + yerel önbellekle birleştir.
-          try { return AppCloud.pull(!!force); } catch (e) { return Promise.reject(e); }
+          // 3) Push başarılıysa buluttan delta çek + yerel önbellekle birleştir.
+          //    Push başarısızsa bu zincir reddedilir ve pull hiç çalışmaz.
+          return AppCloud.pull(!!force);
         });
       }).then(function (list) {
         if (Array.isArray(list)) {
@@ -5494,7 +5480,12 @@
         return true;
       }).catch(function (e) {
         console.warn('syncCloud failed:', e);
-        if (force) toast(friendlyCloudError(e, 'Senkronizasyon başarısız'));
+        if (pushFailure) {
+          // Yerel değişiklik korundu; bunlar gönderilene kadar bulut verisi ezilmesin.
+          toast('Değişiklikler buluta gönderilemedi; yerel veri korundu.');
+        } else if (force) {
+          toast(friendlyCloudError(e, 'Senkronizasyon başarısız'));
+        }
         return false;
       });
     })();
@@ -5560,7 +5551,8 @@
     $('#cloudLoginMsg').textContent = 'Giriş yapılıyor…';
     try {
       AppCloud.signIn(email, pass).then(function (res) {
-        if (!res.admin) {
+        const signedInEmail = (res && res.user) || email;
+        if (!isAdminEmail(signedInEmail) || !res.admin) {
           $('#cloudLoginMsg').textContent = 'Bu hesap yönetici değil.';
           try { AppCloud.signOut(); } catch (e) {}
           return;
@@ -5572,7 +5564,6 @@
         syncCloud();
         $('#cloudPass').value = '';
         $('#cloudLoginMsg').textContent = '';
-        closeSheet('adminSheet');
         closeSheet('cloudLoginSheet');
         openCloudAdmin();
         toast('Yönetici girişi yapıldı');
@@ -6701,10 +6692,12 @@
       pressTimer = setTimeout(() => {
         pressTimer = null;
         if (cloudAuthed && isAdmin) { openCloudAdmin(); return; }
-        $('#adminMsg').textContent = '';
-        $('#adminPin').value = '';
-        openSheet('adminSheet');
-        setTimeout(() => $('#adminPin').focus(), 60);
+        // PIN ekranı kaldırıldı: doğrudan Firebase e-posta/şifre girişi.
+        $('#cloudEmail').value = '';
+        $('#cloudPass').value = '';
+        $('#cloudLoginMsg').textContent = '';
+        openSheet('cloudLoginSheet');
+        setTimeout(function () { $('#cloudEmail').focus(); }, 60);
       }, 700);
     };
     const cancelPress = () => { clearTimeout(pressTimer); pressTimer = null; };
@@ -6885,8 +6878,6 @@
     });
     $('#btnPasteImport').addEventListener('click', () => doImport($('#pasteArea').value));
     $('#btnAddOne').addEventListener('click', addOne);
-    $('#btnAdminLogin').addEventListener('click', adminLogin);
-    $('#adminPin').addEventListener('keydown', (e) => { if (e.key === 'Enter') adminLogin(); });
     $('#btnAdminLogout').addEventListener('click', adminLogout);
 
     // Bulut girişi ve veri yönetimi
@@ -7140,13 +7131,13 @@
   }
 
   // Firebase başlatılınca onaylı kelimeleri çek, bekleyen kuyruğu gönder.
-  // Kayıtlı yönetici oturumu varsa PIN sormadan yönetici modunu geri yükle.
+  // Kayıtlı Firebase yönetici oturumu varsa yönetici modunu geri yükle.
   if (window.AppCloud) {
     AppCloud.init().then(function (ok) {
       if (!ok) return;
       syncCloud();
       AppCloud.restore().then(function (res) {
-        if (!res || !res.admin) return;
+        if (!res || !res.admin || !isAdminEmail(res.user)) return;
         cloudAuthed = true;
         isAdmin = true;
         applyAdmin();

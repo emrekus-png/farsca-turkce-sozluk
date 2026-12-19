@@ -1,9 +1,16 @@
 node_modules/
-android/
+# Yalnızca kök Capacitor platformu; Flutter projesinin android/ klasörü dahil edilsin.
+/android/
 *.apk
 *.aab
 .DS_Store
 npm-debug.log*
+
+# Android derleme çıktıları ve yerel ayarlar (Capacitor + Flutter)
+**/android/build/
+**/android/app/build/
+**/.gradle/
+local.properties
 
 # Release imza anahtarları (ASLA commit etmeyin)
 *.jks

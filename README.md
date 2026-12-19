@@ -11,7 +11,7 @@
 - Genel sözlük quizi (rastgele 10 kelime) ve arama geçmişi, kelime kopyalama
 - Çevrimdışı **tekrar hatırlatıcısı**: her gün seçtiğin saatte, tekrar zamanı gelen 3+ favori varsa yerel bildirim
 - Tek tek kelime ekleme herkese açık; yeni kelimeler **onaya gönderilir**, yönetici onaylayınca herkes görür
-- Yönetici: PIN + Firebase girişiyle **onay kuyruğu**, bulut kelime düzenleme/silme ve toplu ekleme
+- Yönetici: Firebase girişiyle **onay kuyruğu**, bulut kelime düzenleme/silme ve toplu ekleme
 - İnternet olmadan da çalışır; kelimeler cihazda saklanır, bağlantı gelince bulutla senkron olur
 - Fiil kartındaki **çekim ikonuna** dokununca 6 kişilik çekim ekranı: Farsça + Latin okunuş + Türkçe karşılık
 - **Okuma Pratiği** bölümü: Kolay → Orta → Zor seviyelerinde hikâyelerle okuma çalışması; okundu bilgisi cihazda tutulur
@@ -82,7 +82,7 @@ GitHub'a push ettiğinde bu adım otomatik çalışır.
 
 1. Arama ekranındaki **＋ Kelime ekle** bağlantısına dokun.
 2. Farsça ve Türkçe alanlarını doldur; istersen telaffuz, tür ve örnek cümleleri de yaz → **Kelimeyi kaydet**.
-3. Kelime anında cihazında görünür ve üzerinde **“Onay bekliyor”** rozeti çıkar. İnternet varsa Firebase'e gönderilir; yönetici onaylayınca diğer cihazlarda da görünür. PIN gerekmez. Aynı kelime varsa senin versiyonun gömülü olanı ezer.
+3. Kelime anında cihazında görünür ve üzerinde **“Onay bekliyor”** rozeti çıkar. İnternet varsa Firebase'e gönderilir; yönetici onaylayınca diğer cihazlarda da görünür. Yönetici girişi gerekmez. Aynı kelime varsa senin versiyonun gömülü olanı ezer.
 
 ### Telefondan toplu text dosyası (sadece sen)
 
@@ -93,7 +93,7 @@ GitHub'a push ettiğinde bu adım otomatik çalışır.
    خانه - ev - xane
    ```
    Yanlış sıra (`کتاب - ketab - kitap`) telaffuz ile anlamı yer değiştirir. Uygulama, gömülü sözlükten bildiği kelimelerde sıra hatasını otomatik düzeltmeye çalışır; yine de doğru sırayı kullan.
-2. Uygulamada üstteki **başlığa basılı tut** (yaklaşık 1 saniye) → PIN gir (varsayılan: `1234`) → **Firebase e-posta/şifre** ile giriş yap.
+2. Uygulamada üstteki **başlığa basılı tut** (yaklaşık 1 saniye) → açılan **Firebase e-posta/şifre** penceresinden giriş yap.
 3. Üstteki **Bulut yönetimi** bağlantısından:
    - **Onay kuyruğu**: kullanıcıların gönderdiği kelimeleri **Onayla** / **Reddet**.
    - **Bulut kelimeleri**: onaylı kelimeleri **Düzenle** / **Sil**. Düzenlemede Farsça veya Türkçe değişirse eski kayıt otomatik silinip yenisi yazılır; aynı kelime çift kayıt olarak kalmaz. Kelime satırlarındaki kutularla birden fazla kayıt seçilip **Seçilenleri sil** ile tek seferde silinebilir; **Görünenleri seç** o an listelenen kayıtları işaretler. **Tekrarları bul**, aynı Farsça yazıma sahip kayıtları—Türkçe çevirileri farklı olsa bile—tek grupta listeler; burada da çoklu seçim yapılabilir. Eşsesli ama gerçekten farklı anlam taşıyan kelimeler (**در**: -de/-da, kapı/kapak; **شیر**: süt, aslan) seçilip **Görmezden Gel** ile kalıcı olarak tekrar taramasından çıkarılabilir; liste hem cihazda hem bulutta (`meta/ignoredDuplicates`) saklanır. Aynı kelimeye yeni bir kayıt eklenirse kelime yeniden listelenir. **Görmezden Gelinenler (X)** düğmesinden gizlenenler görülüp **Görmezden Gelmeyi Kaldır** ile geri alınabilir. Silme kararını admin verir.
@@ -101,7 +101,7 @@ GitHub'a push ettiğinde bu adım otomatik çalışır.
    - **Senkronize et**: buluttaki onaylı kelimeleri cihaza çeker.
 4. “Toplu ekle” ve “Bulut yönetimi” bağlantıları giriş yapmadan görünmez.
 
-PIN'i değiştirmek için `web/app.js` dosyasının üstündeki `const ADMIN_PIN = '1234';` satırını düzenle, commit + push et ve yeni APK'yı kur. Bu PIN yalnızca arayüz kapısıdır; asıl güvenlik Firebase Authentication ve Firestore kurallarındadır.
+Yönetici girişinde PIN kullanılmaz; yetki Firebase Authentication oturumu ve Firestore kurallarındaki e-posta kontrolü (`emrekus@msn.com`) ile belirlenir.
 
 JSON/CSV de desteklenir; her satır yine ayrı bir kelime olur:
 
@@ -130,7 +130,7 @@ Yeni eklediğin bir kelimenin fiil sayılması için **Tür: fiil** yazman yeter
 
 ### Okuma pratiği hikâyeleri
 
-Uygulamada **Sözlük → Favoriler → Geçmiş → Okuma Pratiği** sırasıyla 4 sekme vardır; `Okuma Pratiği` son sekmedir. Seviye sırası **Kolay → Orta → Zor** şeklindedir. Hikâyeler `data/stories.json` içindeki gömülü içerikten gelir; admin ayrıca **Okuma Pratiği** ekranındaki **+ Yeni Hikâye Ekle** düğmesiyle (veya **Bulut yönetimi > Hikayeler** sekmesinden) hikaye ekleyip düzenleyebilir/silebilir. Yönetici düğmeleri yalnızca PIN + Firebase yönetici oturumu açıkken görünür. Hikayeler Firestore `stories` koleksiyonuna kaydedilir ve cihazlara senkronize edilir; sadece admin yazabilir. Hikâye kartları Farsça başlık, Türkçe başlık, seviye rozeti, süre/kelime sayısı ve yeşil **✓ Okundu** rozetiyle listelenir. **Okundu** bilgisi yalnızca cihazda (`localStorage`) tutulur, Firebase'e yazılmaz. Hikâye açıldığında üst araç çubuğundaki **Satır Altı Çeviri** anahtarıyla Türkçe çeviri gösterilip gizlenebilir ve bu tercih cihazda saklanır. Farsça metinde noktalama işaretleri ayrı tutulur; kelimeye dokununca noktalama temizlenerek sözlük aranır. `تا اینکه`, `در حالی که`, `به خاطر اینکه`, `به دلیلِ`, `با وجود اینکه` gibi çok kelimeli bağlaçlar ve öbek edatlar tek blok olarak çözülür; bloktaki herhangi bir kelimeye dokununca tüm öbek vurgulanır ve tek karşılık gösterilir. Aynı cümlede `نه ... بلکه`, `نه ... و نه`, `هم ... و هم`, `یا ... یا`, `چه ... چه`, `اگرچه ... اما`, `هرچند ... ولی` gibi eşli bağlaçlar da tek anlam grubu olarak gösterilir; eşleşme yoksa normal sözlük çözümlemesi kullanılır. Düzensiz fiil çekimleri (`می روم/رفت/می روند` → `رفتن`, `می شویم/شست/می شوید` → `شستن`; `خسته می شویم` gibi bileşik fiillerde `شدن`) doğru mastara bağlanır. `کتاب ها` / `کتاب‌های` gibi çoğul ve `خانواده اش` gibi iyelik-kişi ekleri kök kelimeye bağlanır; iki kelime birlikte vurgulanır ve ek türü popover'da belirtilir. Fiile dokununca anlam/favori penceresi çıkar. Penceredeki mastara dokununca Sözlük sekmesinde o mastarın kartı açılır. Çekimler sözlük kartının sağındaki çekim düğmesinden görülebilir. Telaffuz hikâyenin altında kalır. Favoriye ekleme popover’dan yapılır. Yönetici oturumu açıkken kelime kartında **Kelimeyi Düzenle (Admin)** düğmesi görünür: **Sözlükten ara ve bağla** alanında bir kayıt seçildiğinde kaydın Farsça/Türkçe karşılığı tek adımda ana karta uygulanır ve `wordOverrides` içine kaydedilir. Örnek cümleler, olası anlamlar ve alternatif karşılık ekleme bu kartta yer almaz. Otomatik dilbilgisi/ek notlarını düzenleyip silebilir, yeni not ekleyebilir ve otomatik notları gizleyebilir. **Kaydet** düzenlemeyi yazar; **Otomatik Çözümlemeye Geri Dön (Override Sil)** manuel düzenlemeyi kaldırır.
+Uygulamada **Sözlük → Favoriler → Geçmiş → Okuma Pratiği** sırasıyla 4 sekme vardır; `Okuma Pratiği` son sekmedir. Seviye sırası **Kolay → Orta → Zor** şeklindedir. Hikâyeler `data/stories.json` içindeki gömülü içerikten gelir; admin ayrıca **Okuma Pratiği** ekranındaki **+ Yeni Hikâye Ekle** düğmesiyle (veya **Bulut yönetimi > Hikayeler** sekmesinden) hikaye ekleyip düzenleyebilir/silebilir. Yönetici düğmeleri yalnızca Firebase yönetici oturumu açıkken görünür. Hikayeler Firestore `stories` koleksiyonuna kaydedilir ve cihazlara senkronize edilir; sadece admin yazabilir. Hikâye kartları Farsça başlık, Türkçe başlık, seviye rozeti, süre/kelime sayısı ve yeşil **✓ Okundu** rozetiyle listelenir. **Okundu** bilgisi yalnızca cihazda (`localStorage`) tutulur, Firebase'e yazılmaz. Hikâye açıldığında üst araç çubuğundaki **Satır Altı Çeviri** anahtarıyla Türkçe çeviri gösterilip gizlenebilir ve bu tercih cihazda saklanır. Farsça metinde noktalama işaretleri ayrı tutulur; kelimeye dokununca noktalama temizlenerek sözlük aranır. `تا اینکه`, `در حالی که`, `به خاطر اینکه`, `به دلیلِ`, `با وجود اینکه` gibi çok kelimeli bağlaçlar ve öbek edatlar tek blok olarak çözülür; bloktaki herhangi bir kelimeye dokununca tüm öbek vurgulanır ve tek karşılık gösterilir. Aynı cümlede `نه ... بلکه`, `نه ... و نه`, `هم ... و هم`, `یا ... یا`, `چه ... چه`, `اگرچه ... اما`, `هرچند ... ولی` gibi eşli bağlaçlar da tek anlam grubu olarak gösterilir; eşleşme yoksa normal sözlük çözümlemesi kullanılır. Düzensiz fiil çekimleri (`می روم/رفت/می روند` → `رفتن`, `می شویم/شست/می شوید` → `شستن`; `خسته می شویم` gibi bileşik fiillerde `شدن`) doğru mastara bağlanır. `کتاب ها` / `کتاب‌های` gibi çoğul ve `خانواده اش` gibi iyelik-kişi ekleri kök kelimeye bağlanır; iki kelime birlikte vurgulanır ve ek türü popover'da belirtilir. Fiile dokununca anlam/favori penceresi çıkar. Penceredeki mastara dokununca Sözlük sekmesinde o mastarın kartı açılır. Çekimler sözlük kartının sağındaki çekim düğmesinden görülebilir. Telaffuz hikâyenin altında kalır. Favoriye ekleme popover’dan yapılır. Yönetici oturumu açıkken kelime kartında **Kelimeyi Düzenle (Admin)** düğmesi görünür: **Sözlükten ara ve bağla** alanında bir kayıt seçildiğinde kaydın Farsça/Türkçe karşılığı tek adımda ana karta uygulanır ve `wordOverrides` içine kaydedilir. Örnek cümleler, olası anlamlar ve alternatif karşılık ekleme bu kartta yer almaz. Otomatik dilbilgisi/ek notlarını düzenleyip silebilir, yeni not ekleyebilir ve otomatik notları gizleyebilir. **Kaydet** düzenlemeyi yazar; **Otomatik Çözümlemeye Geri Dön (Override Sil)** manuel düzenlemeyi kaldırır.
 
 Format:
 
@@ -165,6 +165,7 @@ Kelimeler cihazda tutulur; internet varsa Firebase Firestore ile senkron olur. F
 3. **Authentication** → E-posta/Şifre'yi etkinleştir → **Kullanıcı ekle** (senin admin hesabın).
 4. Proje ayarları → Web uygulaması (`</>`) → config değerlerini `web/firebase-config.js` içine yaz.
 5. Firestore → **Kurallar** sekmesine şunu yapıştır (e-postanı değiştir) ve yayınla:
+   > Not: Aşağıdaki `SENIN_ADMIN_EPOSTAN` şablon/örnektir; canlıda `firestore.rules` içinde gerçek admin e-postası (`emrekus@msn.com`) tanımlıdır.
 
 ```js
 rules_version = '2';
