@@ -65,6 +65,13 @@ jobs:
           if [ ! -d android ]; then npx cap add android; fi
           npx cap sync android
 
+      - name: minSdkVersion 24 yap
+        run: |
+          if [ -f android/variables.gradle ]; then
+            sed -i -E 's/minSdkVersion\s*=\s*[0-9]+/minSdkVersion = 24/g' android/variables.gradle
+            grep minSdkVersion android/variables.gradle
+          fi
+
       - name: Bildirim izinlerini ekle
         run: node scripts/patch-android-notifications.js
 
