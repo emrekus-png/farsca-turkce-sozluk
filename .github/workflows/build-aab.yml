@@ -36,7 +36,7 @@ jobs:
       - name: SDK bileşenlerini kur
         run: |
           yes | ${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null 2>&1 || true
-          ${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager "platforms;android-34" "build-tools;34.0.0" "platform-tools"
+          ${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager "platforms;android-36" "build-tools;36.0.0" "platform-tools"
 
       - name: Bağımlılıkları yükle
         run: npm install --no-audit --no-fund
@@ -65,11 +65,13 @@ jobs:
           if [ ! -d android ]; then npx cap add android; fi
           npx cap sync android
 
-      - name: minSdkVersion 24 yap
+      - name: SDK sürümlerini ayarla (min 24, target/compile 36)
         run: |
           if [ -f android/variables.gradle ]; then
             sed -i -E 's/minSdkVersion\s*=\s*[0-9]+/minSdkVersion = 24/g' android/variables.gradle
-            grep minSdkVersion android/variables.gradle
+            sed -i -E 's/compileSdkVersion\s*=\s*[0-9]+/compileSdkVersion = 36/g' android/variables.gradle
+            sed -i -E 's/targetSdkVersion\s*=\s*[0-9]+/targetSdkVersion = 36/g' android/variables.gradle
+            grep -E 'SdkVersion' android/variables.gradle
           fi
 
       - name: Bildirim izinlerini ekle
